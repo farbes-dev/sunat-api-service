@@ -1,0 +1,17 @@
+<%#
+  Parámetro esperado en locals:
+  - id: id de la tabla o contenedor (ej. 'docs', 'emp', 'res', 'cola', 'op', 'err')
+  - columns: array de objetos { label: string, cls?: string, width?: string }
+%>
+<div class="datatable-desktop table-wrap" id="<%= id %>-desktop-wrap">
+  <table class="datatable-table" id="<%= id %>-table">
+    <thead>
+      <tr>
+        <% (columns || []).forEach(function(col) { %>
+          <th class="<%= col.cls || '' %>" <%- col.width ? `style="width:${col.width}"` : '' %>><%= col.label %></th>
+        <% }); %>
+      </tr>
+    </thead>
+    <tbody id="<%= id %>-body"></tbody>
+  </table>
+</div>

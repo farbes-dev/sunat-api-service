@@ -1,0 +1,409 @@
+<div id="gate" class="gate" hidden>
+  <div class="gate-header">
+    <div style="margin-bottom:12px; display:flex; justify-content:center">
+      <% if (typeof logoSvg !== 'undefined' && logoSvg) { %>
+        <span class="brand-icon" style="width:42px; height:42px"><%- logoSvg %></span>
+      <% } else { %>
+        <span class="brand-badge">SUNAT SEE</span>
+      <% } %>
+    </div>
+    <h2>Facturación Electrónica</h2>
+    <p class="muted" style="margin:6px 0 0">Ingrese la clave maestra de la plataforma</p>
+  </div>
+  <div class="gate-body">
+    <div style="display:flex; flex-direction:column; gap:10px">
+      <input id="gate-key" type="password" placeholder="MASTER_API_KEY" style="padding:10px 12px; font-size:14px" autofocus>
+      <button class="primary" id="gate-btn" style="padding:10px; font-size:14px">
+        <iconify-icon icon="solar:login-2-linear"></iconify-icon> Acceder al Tablero
+      </button>
+    </div>
+    <div id="gate-err" class="err-box" style="margin-top:12px" hidden></div>
+  </div>
+</div>
+
+<div id="app" hidden>
+  <div class="layout-shell" id="layout-shell">
+    <!-- Backdrop para cerrar sidebar en móvil -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
+    <!-- Sidebar Navegación Lateral -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand-logo">
+          <% if (typeof logoSvg !== 'undefined' && logoSvg) { %>
+            <span class="brand-icon"><%- logoSvg %></span>
+          <% } else { %>
+            <span class="brand-badge">SEE</span>
+          <% } %>
+          <span class="sidebar-brand-text">SUNAT Admin</span>
+        </div>
+        <button id="sidebar-toggle" class="sidebar-collapse-btn" onclick="toggleSidebarCollapse()" title="Colapsar menú">
+          <iconify-icon icon="solar:sidebar-minimalistic-linear"></iconify-icon>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-title">Principal</div>
+        <button class="nav-item" data-tab="dashboard" aria-selected="true" title="Dashboard">
+          <iconify-icon icon="solar:widget-2-linear"></iconify-icon>
+          <span class="nav-label">Dashboard</span>
+        </button>
+
+        <div class="nav-group-title">Operaciones</div>
+        <button class="nav-item" data-tab="docs" aria-selected="false" title="Comprobantes">
+          <iconify-icon icon="solar:document-text-linear"></iconify-icon>
+          <span class="nav-label">Comprobantes</span>
+        </button>
+        <button class="nav-item" data-tab="resumenes" aria-selected="false" title="Resúmenes y bajas">
+          <iconify-icon icon="solar:documents-linear"></iconify-icon>
+          <span class="nav-label">Resúmenes y bajas</span>
+        </button>
+        <button class="nav-item" data-tab="cola" aria-selected="false" title="Cola BullMQ">
+          <iconify-icon icon="solar:bolt-linear"></iconify-icon>
+          <span class="nav-label">Cola BullMQ</span>
+          <span id="tab-badge-cola" class="tab-badge" hidden>0</span>
+        </button>
+
+        <div class="nav-group-title">Gestión Multitenant</div>
+        <button class="nav-item" data-tab="empresas" aria-selected="false" title="Empresas">
+          <iconify-icon icon="solar:buildings-linear"></iconify-icon>
+          <span class="nav-label">Empresas</span>
+        </button>
+        <button class="nav-item" data-tab="operadores" aria-selected="false" title="Clientes">
+          <iconify-icon icon="solar:users-group-two-rounded-linear"></iconify-icon>
+          <span class="nav-label">Clientes</span>
+        </button>
+
+        <div class="nav-group-title">Monitoreo</div>
+        <button class="nav-item" data-tab="errores" aria-selected="false" title="Últimos errores">
+          <iconify-icon icon="solar:danger-triangle-linear"></iconify-icon>
+          <span class="nav-label">Últimos errores</span>
+          <span id="tab-badge-errores" class="tab-badge" hidden>0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a href="https://farbesofts.net.pe" target="_blank" rel="noreferrer" class="footer-credit" title="Desarrollado por Farbes.Dev">
+          <iconify-icon icon="solar:code-2-linear" style="font-size:18px; color:var(--primary); flex-shrink:0"></iconify-icon>
+          <span class="credit-text">Desarrollado por <strong>Farbes.Dev</strong></span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Área de Contenido Principal -->
+    <div class="layout-main">
+      <header class="topbar">
+        <div style="display:flex; align-items:center; gap:12px">
+          <button id="mobile-menu-btn" class="icon-btn mobile-only" onclick="toggleSidebar(true)" title="Abrir menú">
+            <iconify-icon icon="solar:hamburger-menu-linear" style="font-size:18px"></iconify-icon>
+          </button>
+          <div class="topbar-title" id="page-title">Dashboard Analítico</div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px">
+          <a href="/docs" target="_blank" rel="noreferrer" class="topbar-link" title="Swagger API Docs">
+            <iconify-icon icon="solar:code-file-linear"></iconify-icon>
+            <span>API</span>
+          </a>
+          <span id="stamp" class="muted stamp-text" style="font-size:12px"></span>
+          <button id="theme-toggle" class="icon-btn" onclick="toggleTheme()" title="Cambiar tema">
+            <iconify-icon icon="solar:sun-2-linear"></iconify-icon> <span id="theme-text">Claro</span>
+          </button>
+          <button id="logout" class="icon-btn" style="color:var(--err); border-color:var(--err-border); background:var(--err-bg)" title="Cerrar sesión">
+            <iconify-icon icon="solar:logout-2-linear"></iconify-icon> <span class="hide-mobile">Salir</span>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <div id="error" class="err-box" hidden></div>
+
+        <!-- Content Header / Breadcrumb -->
+        <div class="content-header">
+          <nav class="breadcrumb" aria-label="Breadcrumb">
+            <span class="bc-item">
+              <iconify-icon icon="solar:home-2-linear"></iconify-icon>
+              <span>Inicio</span>
+            </span>
+            <span class="breadcrumb-sep"><iconify-icon icon="solar:alt-arrow-right-linear"></iconify-icon></span>
+            <span class="bc-item" id="bc-category">Principal</span>
+            <span class="breadcrumb-sep"><iconify-icon icon="solar:alt-arrow-right-linear"></iconify-icon></span>
+            <span class="bc-item active" id="bc-current">Dashboard</span>
+          </nav>
+          <div class="content-title-row">
+            <div>
+              <h1 class="content-title" id="content-title">Dashboard Analítico</h1>
+              <p class="content-desc" id="content-desc">Métricas de facturación, estado SUNAT y analítica en tiempo real</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vista Dashboard con ApexCharts -->
+        <section id="tab-dashboard">
+          <!-- Barra de Filtros del Dashboard -->
+          <div class="filter-bar">
+            <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:240px">
+              <iconify-icon icon="solar:filter-linear" style="color:var(--text-subtle)"></iconify-icon>
+              <select id="f-tenant" style="flex:1">
+                <option value="">Todas las empresas</option>
+              </select>
+            </div>
+
+            <div style="display:flex; align-items:center; gap:6px">
+              <input id="f-desde" type="date" title="Fecha Desde">
+              <span class="muted" style="font-size:12px">a</span>
+              <input id="f-hasta" type="date" title="Fecha Hasta">
+            </div>
+
+            <div style="display:flex; align-items:center; gap:8px">
+              <button id="refresh" class="primary" style="padding:7px 14px">
+                <iconify-icon icon="solar:restart-linear"></iconify-icon> Actualizar
+              </button>
+              <label class="muted" style="display:flex; align-items:center; gap:6px; cursor:pointer; user-select:none; font-size:12.5px">
+                <input type="checkbox" id="auto" style="width:auto; cursor:pointer"> Auto 30s
+              </label>
+            </div>
+          </div>
+          
+          <div class="cards" id="cards"></div>
+
+          <div class="charts-grid">
+            <div class="chart-col-8">
+              <div class="chart-card">
+                <div class="chart-head">
+                  <div class="chart-title">
+                    <iconify-icon icon="solar:graph-up-linear" style="color:var(--primary)"></iconify-icon>
+                    <span>Tendencia de Emisión Diaria</span>
+                  </div>
+                  <span class="chart-subtitle">Comprobantes emitidos vs aceptados</span>
+                </div>
+                <div id="chart-tendencia" class="chart-body"></div>
+              </div>
+            </div>
+
+            <div class="chart-col-4">
+              <div class="chart-card">
+                <div class="chart-head">
+                  <div class="chart-title">
+                    <iconify-icon icon="solar:pie-chart-2-linear" style="color:var(--warn)"></iconify-icon>
+                    <span>Por Tipo de Comprobante</span>
+                  </div>
+                  <span class="chart-subtitle">Distribución porcentual</span>
+                </div>
+                <div id="chart-tipos" class="chart-body"></div>
+              </div>
+            </div>
+
+            <div class="chart-col-4">
+              <div class="chart-card">
+                <div class="chart-head">
+                  <div class="chart-title">
+                    <iconify-icon icon="solar:shield-check-linear" style="color:var(--ok)"></iconify-icon>
+                    <span>Tasa de Entrega SUNAT</span>
+                  </div>
+                  <span class="chart-subtitle">Efectividad de envío</span>
+                </div>
+                <div id="chart-tasa" class="chart-body"></div>
+              </div>
+            </div>
+
+            <div class="chart-col-8">
+              <div class="chart-card">
+                <div class="chart-head">
+                  <div class="chart-title">
+                    <iconify-icon icon="solar:buildings-2-linear" style="color:var(--info)"></iconify-icon>
+                    <span>Top Empresas por Facturación</span>
+                  </div>
+                  <span class="chart-subtitle">Mayor volumen acumulado (PEN)</span>
+                </div>
+                <div id="chart-empresas" class="chart-body"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Vista Comprobantes -->
+        <section id="tab-docs" class="panel" hidden>
+      <div class="toolbar">
+        <div style="position:relative; flex:1; min-width:240px">
+          <input id="f-q" placeholder="Buscar por serie-correlativo, RUC o cliente..." style="width:100%">
+        </div>
+        <select id="f-state">
+          <option value="">Todos los estados</option>
+          <option value="ACEPTADO">Aceptado</option>
+          <option value="ACEPTADO_CON_OBSERVACIONES">Aceptado con observaciones</option>
+          <option value="RECHAZADO">Rechazado</option>
+          <option value="EXCEPCION">Excepción</option>
+          <option value="EN_COLA_SUNAT">En cola SUNAT</option>
+          <option value="PENDIENTE">Pendiente</option>
+        </select>
+        <select id="f-tipo">
+          <option value="">Todos los tipos</option>
+          <option value="01">01 Factura</option>
+          <option value="03">03 Boleta</option>
+          <option value="07">07 Nota de crédito</option>
+          <option value="08">08 Nota de débito</option>
+          <option value="09">09 Guía de remisión</option>
+          <option value="20">20 Retención</option>
+          <option value="40">40 Percepción</option>
+        </select>
+        <button id="buscar" class="primary">
+          <iconify-icon icon="solar:magnifer-linear"></iconify-icon> Filtrar
+        </button>
+        <button id="limpiar-filtros" title="Limpiar filtros" style="display:none">
+          <iconify-icon icon="solar:close-circle-linear"></iconify-icon> Limpiar
+        </button>
+      </div>
+
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'docs',
+        columns: [
+          { label: 'Comprobante' },
+          { label: 'Empresa' },
+          { label: 'Cliente' },
+          { label: 'Fecha' },
+          { label: 'Total', cls: 'num' },
+          { label: 'Estado' },
+          { label: 'Respuesta SUNAT' },
+          { label: 'Archivos' },
+          { label: 'Creado' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'docs' }) %>
+
+      <div class="row-between">
+        <span id="docs-count" class="muted"></span>
+        <div style="display:flex; gap:6px">
+          <button id="prev">
+            <iconify-icon icon="solar:arrow-left-linear"></iconify-icon> Anterior
+          </button>
+          <button id="next">
+            Siguiente <iconify-icon icon="solar:arrow-right-linear"></iconify-icon>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-resumenes" class="panel" hidden>
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'res',
+        columns: [
+          { label: 'Tipo' },
+          { label: 'Archivo' },
+          { label: 'Fecha ref.' },
+          { label: 'Ticket' },
+          { label: 'Estado' },
+          { label: 'Descripción' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'res' }) %>
+    </section>
+
+    <section id="tab-cola" class="panel" hidden>
+      <div id="cola-counts" class="toolbar"></div>
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'cola',
+        columns: [
+          { label: 'Job' },
+          { label: 'Tipo' },
+          { label: 'Empresa' },
+          { label: 'Intentos' },
+          { label: 'Motivo' },
+          { label: 'Acción' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'cola' }) %>
+    </section>
+
+    <section id="tab-empresas" class="panel" hidden>
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'emp',
+        columns: [
+          { label: 'Empresa' },
+          { label: 'RUC' },
+          { label: 'Cliente' },
+          { label: 'Ambiente' },
+          { label: 'Usuario SOL' },
+          { label: 'Certificado vence' },
+          { label: 'Webhook' },
+          { label: '' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'emp' }) %>
+    </section>
+
+    <section id="tab-operadores" class="panel" hidden>
+      <div class="toolbar">
+        <strong style="margin-right:auto">Clientes Integradores (PMS / ERP / Empresas)</strong>
+        <button class="primary" id="op-nuevo">
+          <iconify-icon icon="solar:add-circle-linear"></iconify-icon> Nuevo cliente
+        </button>
+      </div>
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'op',
+        columns: [
+          { label: 'Cliente ID' },
+          { label: 'Nombre' },
+          { label: 'Plan / Suscripción' },
+          { label: 'Créditos del Mes' },
+          { label: 'Bolsa Prepago' },
+          { label: 'Empresas' },
+          { label: 'Claves' },
+          { label: 'Estado' },
+          { label: 'Creado' },
+          { label: '' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'op' }) %>
+    </section>
+
+    <section id="tab-errores" class="panel" hidden>
+      <%- include('../partials/datatable/desktopDataTable', {
+        id: 'err',
+        columns: [
+          { label: 'Archivo' },
+          { label: 'Estado' },
+          { label: 'Código' },
+          { label: 'Detalle' },
+          { label: 'Fecha' },
+        ]
+      }) %>
+      <%- include('../partials/datatable/mobileCardDataTable', { id: 'err' }) %>
+    </section>
+      </main>
+    </div>
+  </div>
+</div>
+
+<dialog id="detalle">
+  <div class="dlg-head">
+    <strong id="d-title" style="font-size:16px">Detalle del Comprobante</strong>
+    <button onclick="document.getElementById('detalle').close()">
+      <iconify-icon icon="solar:close-circle-linear" style="font-size:20px"></iconify-icon>
+    </button>
+  </div>
+  <div class="dlg-body" id="d-body"></div>
+</dialog>
+
+<dialog id="op-form">
+  <div class="dlg-head">
+    <strong id="opf-title" style="font-size:16px">Nuevo operador</strong>
+    <button onclick="document.getElementById('op-form').close()">
+      <iconify-icon icon="solar:close-circle-linear" style="font-size:20px"></iconify-icon>
+    </button>
+  </div>
+  <div class="dlg-body" id="opf-body"></div>
+</dialog>
+
+<dialog id="reasignar">
+  <div class="dlg-head">
+    <strong style="font-size:16px">Reasignar empresa</strong>
+    <button onclick="document.getElementById('reasignar').close()">
+      <iconify-icon icon="solar:close-circle-linear" style="font-size:20px"></iconify-icon>
+    </button>
+  </div>
+  <div class="dlg-body" id="rea-body"></div>
+</dialog>
+
+<script>
+<%- clientScript %>
+</script>
