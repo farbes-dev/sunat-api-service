@@ -147,6 +147,62 @@ export async function findTenant(tenantId: string): Promise<TenantRow | null> {
   return rows[0] ?? null;
 }
 
+export interface UpdateTenantProfileInput {
+  ruc?: string;
+  razonSocial?: string;
+  nombreComercial?: string | null;
+  domicilioFiscal?: AddressInput;
+  ambiente?: Ambiente;
+  webhookUrl?: string | null;
+  webhookSecret?: string | null;
+}
+
+export async function updateTenantProfile(tenantId: string, input: UpdateTenantProfileInput): Promise<TenantRow | null> {
+  const sets: string[] = [];
+  const values: any[] = [];
+  let idx = 1;
+
+  if (input.ruc !== undefined) {
+    sets.push(`ruc = $${idx++}`);
+    values.push(input.ruc);
+  }
+  if (input.razonSocial !== undefined) {
+    sets.push(`razon_social = $${idx++}`);
+    values.push(input.razonSocial);
+  }
+  if (input.nombreComercial !== undefined) {
+    sets.push(`nombre_comercial = $${idx++}`);
+    values.push(input.nombreComercial);
+  }
+  if (input.domicilioFiscal !== undefined) {
+    sets.push(`domicilio_fiscal = $${idx++}`);
+    values.push(JSON.stringify(input.domicilioFiscal));
+  }
+  if (input.ambiente !== undefined) {
+    sets.push(`ambiente = $${idx++}`);
+    values.push(input.ambiente);
+  }
+  if (input.webhookUrl !== undefined) {
+    sets.push(`webhook_url = $${idx++}`);
+    values.push(input.webhookUrl);
+  }
+  if (input.webhookSecret !== undefined) {
+    sets.push(`webhook_secret = $${idx++}`);
+    values.push(input.webhookSecret);
+  }
+
+  if (sets.length === 0) {
+    return findTenant(tenantId);
+  }
+
+  sets.push(`updated_at = NOW()`);
+  values.push(tenantId);
+
+  const sql = `UPDATE tenant_sunat_profiles SET ${sets.join(', ')} WHERE tenant_id = $${idx} RETURNING *`;
+  const { rows } = await query<TenantRow>(sql, values);
+  return rows[0] ?? null;
+}
+
 export async function findTenantByRuc(ruc: string): Promise<TenantRow | null> {
   const { rows } = await query<TenantRow>('SELECT * FROM tenant_sunat_profiles WHERE ruc = $1', [ruc]);
   return rows[0] ?? null;

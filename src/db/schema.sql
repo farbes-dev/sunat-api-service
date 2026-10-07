@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS document_series (
 );
 
 CREATE TABLE IF NOT EXISTS electronic_documents (
-    id                  UUID PRIMARY KEY,
+    id                  VARCHAR(64)  PRIMARY KEY,
     tenant_id           VARCHAR(64)  NOT NULL REFERENCES tenant_sunat_profiles(tenant_id) ON DELETE CASCADE,
     tipo_comprobante    VARCHAR(2)   NOT NULL,
     serie               VARCHAR(4)   NOT NULL,
@@ -76,7 +76,7 @@ CREATE INDEX IF NOT EXISTS idx_documents_ticket ON electronic_documents (ticket)
 
 -- Resúmenes diarios (RC) y comunicaciones de baja (RA): se procesan por ticket.
 CREATE TABLE IF NOT EXISTS summary_documents (
-    id                UUID PRIMARY KEY,
+    id                VARCHAR(64) PRIMARY KEY,
     tenant_id         VARCHAR(64) NOT NULL REFERENCES tenant_sunat_profiles(tenant_id) ON DELETE CASCADE,
     tipo              VARCHAR(2)  NOT NULL CHECK (tipo IN ('RC','RA')),
     nombre_archivo    VARCHAR(120) NOT NULL,
@@ -117,8 +117,8 @@ ALTER TABLE operators
 
 -- Ciclos de suscripción mensual de cada cliente / operador
 CREATE TABLE IF NOT EXISTS operator_subscriptions (
-    id                 UUID         PRIMARY KEY,
-    operator_id        VARCHAR(64)  NOT NULL REFERENCES operators(operator_id) ON DELETE CASCADE,
+    id                 VARCHAR(64)  PRIMARY KEY,
+    operator_id        VARCHAR(64)  NOT NULL REFERENCES operators(operator_id) ON UPDATE CASCADE ON DELETE CASCADE,
     plan_id            VARCHAR(32)  NOT NULL,
     creditos_asignados INT          NOT NULL,
     fecha_inicio       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
@@ -131,8 +131,8 @@ CREATE INDEX IF NOT EXISTS idx_sub_operator_estado ON operator_subscriptions (op
 
 -- Bolsas de recarga prepago (Packs de créditos)
 CREATE TABLE IF NOT EXISTS operator_credit_packs (
-    id                 UUID          PRIMARY KEY,
-    operator_id        VARCHAR(64)   NOT NULL REFERENCES operators(operator_id) ON DELETE CASCADE,
+    id                 VARCHAR(64)   PRIMARY KEY,
+    operator_id        VARCHAR(64)   NOT NULL REFERENCES operators(operator_id) ON UPDATE CASCADE ON DELETE CASCADE,
     nombre_pack        VARCHAR(100)  NOT NULL,
     precio_pen         NUMERIC(10,2) NOT NULL,
     creditos_iniciales INT           NOT NULL,
@@ -149,8 +149,8 @@ CREATE INDEX IF NOT EXISTS idx_pack_op_estado ON operator_credit_packs (operator
 -- sólo se devuelve una vez, al crearla. `key_prefix` (los primeros caracteres
 -- de la clave) permite acotar la búsqueda sin exponer el material.
 CREATE TABLE IF NOT EXISTS operator_api_keys (
-    id              UUID         PRIMARY KEY,
-    operator_id     VARCHAR(64)  NOT NULL REFERENCES operators(operator_id) ON DELETE CASCADE,
+    id              VARCHAR(64)  PRIMARY KEY,
+    operator_id     VARCHAR(64)  NOT NULL REFERENCES operators(operator_id) ON UPDATE CASCADE ON DELETE CASCADE,
     key_prefix      VARCHAR(16)  NOT NULL,
     key_hash        TEXT         NOT NULL,
     label           VARCHAR(120),
@@ -165,7 +165,7 @@ CREATE INDEX IF NOT EXISTS idx_oak_prefix ON operator_api_keys (key_prefix);
 -- operador: la empresa queda huérfana (reasignable por super-admin) sin perder
 -- su historial de comprobantes.
 ALTER TABLE tenant_sunat_profiles
-    ADD COLUMN IF NOT EXISTS operator_id VARCHAR(64) REFERENCES operators(operator_id) ON DELETE SET NULL;
+    ADD COLUMN IF NOT EXISTS operator_id VARCHAR(64) REFERENCES operators(operator_id) ON UPDATE CASCADE ON DELETE SET NULL;
 
 CREATE INDEX IF NOT EXISTS idx_tsp_operator ON tenant_sunat_profiles (operator_id);
 
@@ -179,6 +179,9 @@ CREATE INDEX IF NOT EXISTS idx_tsp_operator ON tenant_sunat_profiles (operator_i
 ALTER TABLE electronic_documents
     ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64);
 
+ALTER TABLE electronic_documents
+    ALTER COLUMN id TYPE VARCHAR(64);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_documents_idempotency
     ON electronic_documents (tenant_id, idempotency_key)
     WHERE idempotency_key IS NOT NULL;
@@ -187,6 +190,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_documents_idempotency
 -- reintento recupera el ticket anterior en vez de enviar otro documento.
 ALTER TABLE summary_documents
     ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(64);
+
+ALTER TABLE summary_documents
+    ALTER COLUMN id TYPE VARCHAR(64);
+
+ALTER TABLE operator_api_keys
+    ALTER COLUMN id TYPE VARCHAR(64);
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_summary_idempotency
     ON summary_documents (tenant_id, idempotency_key)

@@ -1,6 +1,7 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { query } from '../db/pool.ts';
 import { generateApiKey, hashApiKey, verifyApiKey } from '../security/apikey.ts';
+import { generateId } from '../lib/ids.ts';
 
 export interface OperatorRow {
   operator_id: string;
@@ -72,12 +73,19 @@ export const PACKS_PREPAGO = [
   { id: 'pack_5000', nombre: 'Pack 5,000 Créditos', creditos: 5000, precio: 150.00 },
 ];
 
+/** Genera un identificador opaco y seguro con prefijo tipado (estilo Stripe: cli_...). */
+export function generateClientId(): string {
+  return generateId('cli');
+}
+
 export async function createOperator(
-  operatorId: string,
-  nombre: string,
+  operatorId?: string,
+  nombre?: string,
   planId = 'free',
   limit?: number,
 ): Promise<OperatorRow> {
+  const id = operatorId?.trim() ? operatorId.trim() : generateClientId();
+  const name = nombre?.trim() || id;
   const plan = planId.toLowerCase();
   const docLimit = limit ?? PLAN_LIMITS[plan] ?? 100;
   const { rows } = await query<OperatorRow>(
@@ -89,9 +97,23 @@ export async function createOperator(
            monthly_document_limit = EXCLUDED.monthly_document_limit,
            updated_at = NOW()
      RETURNING *`,
-    [operatorId, nombre, plan, docLimit],
+    [id, name, plan, docLimit],
   );
   return rows[0]!;
+}
+
+export async function updateOperatorProfile(
+  operatorId: string,
+  nombre: string,
+): Promise<OperatorRow | null> {
+  const { rows } = await query<OperatorRow>(
+    `UPDATE operators
+     SET nombre = $2, updated_at = NOW()
+     WHERE operator_id = $1
+     RETURNING *`,
+    [operatorId, nombre.trim()],
+  );
+  return rows[0] ?? null;
 }
 
 export async function updateOperatorPlan(
@@ -266,7 +288,7 @@ export async function addCreditPack(
   const packInfo = PACKS_PREPAGO.find((p) => p.id === packId);
   if (!packInfo) return null;
 
-  const id = randomUUID();
+  const id = generateId('pck');
   const { rows } = await query<OperatorCreditPackRow>(
     `INSERT INTO operator_credit_packs (id, operator_id, nombre_pack, precio_pen, creditos_iniciales, creditos_restantes, estado)
      VALUES ($1, $2, $3, $4, $5, $6, 'DISPONIBLE')
@@ -328,7 +350,7 @@ export async function deleteOperator(operatorId: string): Promise<boolean> {
 export async function createApiKey(operatorId: string, label?: string): Promise<CreatedApiKey> {
   const { key, prefix } = generateApiKey();
   const keyHash = await hashApiKey(key);
-  const id = randomUUID();
+  const id = generateId('key');
   const { rows } = await query<OperatorApiKeyRow>(
     `INSERT INTO operator_api_keys (id, operator_id, key_prefix, key_hash, label)
      VALUES ($1, $2, $3, $4, $5)

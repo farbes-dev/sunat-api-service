@@ -57,7 +57,7 @@ async function resetTestDatabase(db: string): Promise<void> {
   const admin = new Client(PG_ADMIN_URL);
   await admin.connect();
   try {
-    await admin.query(`DROP DATABASE IF EXISTS ${db}`);
+    await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
     await admin.query(`CREATE DATABASE ${db}`);
   } finally {
     await admin.end();

@@ -381,7 +381,7 @@ emitiendo contra el ambiente real.
 
 ## Licencia
 
-[MIT](LICENSE) © Carlos Vidal
+[MIT](LICENSE) © Farbes.Dev (https://farbesofts.net.pe)
 
 Este software se distribuye tal cual. La responsabilidad tributaria de los
 comprobantes emitidos es siempre del contribuyente emisor.

@@ -530,35 +530,67 @@ async function cargarOperadores() {
 
   // Desktop Table
   $('op-body').innerHTML = data.map((o) => `<tr>
-      <td><strong>${esc(o.operator_id)}</strong></td>
-      <td>${esc(o.nombre)}</td>
       <td>
-        <div style="display:flex; align-items:center; gap:6px">
-          ${formatPlanBadge(o.plan_id)}
-          <button class="btn-mini" data-plan="${esc(o.operator_id)}" title="Cambiar plan">
-            <iconify-icon icon="solar:pen-linear"></iconify-icon>
-          </button>
-        </div>
+        <div style="font-weight:700; color:var(--text-main)">${esc(o.nombre)}</div>
+        <div style="font-size:11px; font-family:monospace; color:var(--text-muted)">${esc(o.operator_id)}</div>
       </td>
       <td>${formatConsumoProgress(o.comprobantes_mes ?? 0, o.monthly_document_limit ?? 100)}</td>
-      <td>
-        <div style="display:flex; align-items:center; gap:6px">
-          <span style="font-weight:700; color:var(--text-main)">${Number(o.creditos_prepago || 0).toLocaleString()}</span>
-          <button class="btn-mini" data-packs="${esc(o.operator_id)}" title="Recargar packs / ver historial">
-            <iconify-icon icon="solar:wallet-money-linear"></iconify-icon>
-          </button>
+      <td>${o.activo ? '<span class="badge b-ok">activo</span>' : '<span class="badge b-warn">inactivo</span>'}</td>
+      <td style="white-space:nowrap">
+        <div style="display:inline-flex; align-items:center; gap:6px; justify-content:flex-start">
+          <details class="dropdown">
+            <summary title="Datos del Cliente" aria-label="Datos del Cliente">
+              <iconify-icon icon="solar:user-bold-duotone" style="font-size:16px; color:var(--text-main)"></iconify-icon>
+            </summary>
+            <ul>
+              <li>
+                <button data-mostrar="${esc(o.operator_id)}">
+                  <iconify-icon icon="solar:eye-linear" style="color:var(--info)"></iconify-icon> Ver ficha detallada
+                </button>
+              </li>
+              <li>
+                <button data-editar="${esc(o.operator_id)}" data-nombre="${esc(o.nombre)}">
+                  <iconify-icon icon="solar:pen-linear" style="color:var(--primary)"></iconify-icon> Editar nombre
+                </button>
+              </li>
+              <li>
+                <button data-toggle="${esc(o.operator_id)}" data-activo="${o.activo ? 1 : 0}">
+                  <iconify-icon icon="${o.activo ? 'solar:shield-cross-linear' : 'solar:shield-check-linear'}" style="color:${o.activo ? 'var(--warn)' : 'var(--ok)'}"></iconify-icon> ${o.activo ? 'Desactivar cliente' : 'Activar cliente'}
+                </button>
+              </li>
+              <li>
+                <button class="text-danger" data-eliminar="${esc(o.operator_id)}">
+                  <iconify-icon icon="solar:trash-bin-trash-linear"></iconify-icon> Eliminar cliente
+                </button>
+              </li>
+            </ul>
+          </details>
+
+          <details class="dropdown">
+            <summary title="Suscripción y Accesos" aria-label="Suscripción y Accesos">
+              <iconify-icon icon="solar:crown-star-bold-duotone" style="font-size:16px; color:var(--primary)"></iconify-icon>
+            </summary>
+            <ul>
+              <li>
+                <button data-plan="${esc(o.operator_id)}">
+                  <iconify-icon icon="solar:crown-star-linear" style="color:var(--primary)"></iconify-icon> Cambiar plan mensual
+                </button>
+              </li>
+              <li>
+                <button data-packs="${esc(o.operator_id)}">
+                  <iconify-icon icon="solar:wallet-money-linear" style="color:var(--ok)"></iconify-icon> Recargar bolsa prepago
+                </button>
+              </li>
+              <li>
+                <button data-claves="${esc(o.operator_id)}">
+                  <iconify-icon icon="solar:key-linear" style="color:var(--warn)"></iconify-icon> Gestionar / crear claves API
+                </button>
+              </li>
+            </ul>
+          </details>
         </div>
       </td>
-      <td><span class="badge b-info">${o.empresas_count ?? 0}</span></td>
-      <td class="muted">${o.claves_activas ?? '—'}</td>
-      <td>${o.activo ? '<span class="badge b-ok">activo</span>' : '<span class="badge b-warn">inactivo</span>'}</td>
-      <td class="muted">${fechaHora(o.created_at)}</td>
-      <td style="white-space:nowrap">
-        <button data-claves="${esc(o.operator_id)}">Claves</button>
-        <button data-toggle="${esc(o.operator_id)}" data-activo="${o.activo ? 1 : 0}">${o.activo ? 'Desactivar' : 'Activar'}</button>
-        <button data-eliminar="${esc(o.operator_id)}">Eliminar</button>
-      </td>
-    </tr>`).join('') || '<tr><td colspan="10" class="empty">Sin clientes. Crea el primero.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="4" class="empty">Sin clientes. Crea el primero.</td></tr>';
 
   // Mobile Cards
   if ($('op-cards')) {
@@ -566,60 +598,82 @@ async function cargarOperadores() {
       <div class="mobile-card-header">
         <div>
           <div class="mobile-card-title">${esc(o.nombre)}</div>
-          <div class="mobile-card-subtitle">Cliente ID: ${esc(o.operator_id)}</div>
+          <div class="mobile-card-subtitle">${esc(o.operator_id)}</div>
         </div>
         <div>${o.activo ? '<span class="badge b-ok">activo</span>' : '<span class="badge b-warn">inactivo</span>'}</div>
       </div>
       <div class="mobile-card-grid">
         <div class="mobile-card-item full-width">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px">
-            <span class="mobile-card-label">Plan / Suscripción</span>
-            <div style="display:flex; align-items:center; gap:6px">
-              ${formatPlanBadge(o.plan_id)}
-              <button class="btn-mini" data-plan="${esc(o.operator_id)}" title="Cambiar plan">
-                <iconify-icon icon="solar:pen-linear"></iconify-icon>
-              </button>
-            </div>
+            <span class="mobile-card-label">Créditos del Mes</span>
+            <span style="font-size:11px; font-weight:600; text-transform:uppercase; color:var(--primary)">${esc(o.plan_id)}</span>
           </div>
           ${formatConsumoProgress(o.comprobantes_mes ?? 0, o.monthly_document_limit ?? 100)}
         </div>
-        <div class="mobile-card-item full-width">
-          <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-subtle); padding:6px 10px; border-radius:8px">
-            <div>
-              <span class="mobile-card-label">Bolsa Prepago</span>
-              <div style="font-weight:700; color:var(--text-main); font-size:13px">${Number(o.creditos_prepago || 0).toLocaleString()} créditos</div>
-            </div>
-            <button class="btn-mini primary" data-packs="${esc(o.operator_id)}">
-              <iconify-icon icon="solar:wallet-money-linear"></iconify-icon> Recargar Pack
-            </button>
-          </div>
-        </div>
-        <div class="mobile-card-item">
-          <span class="mobile-card-label">Empresas</span>
-          <span class="mobile-card-value"><span class="badge b-info">${o.empresas_count ?? 0}</span></span>
-        </div>
-        <div class="mobile-card-item">
-          <span class="mobile-card-label">Claves Activas</span>
-          <span class="mobile-card-value">${o.claves_activas ?? '—'}</span>
-        </div>
       </div>
-      <div class="mobile-card-footer">
-        <span class="muted" style="font-size:11px">${fecha(o.created_at)}</span>
-        <div style="display:flex; gap:6px; flex-wrap:wrap">
-          <button class="btn-mini" data-claves="${esc(o.operator_id)}">
-            <iconify-icon icon="solar:key-linear"></iconify-icon> Claves
-          </button>
-          <button class="btn-mini" data-toggle="${esc(o.operator_id)}" data-activo="${o.activo ? 1 : 0}">
-            ${o.activo ? 'Desactivar' : 'Activar'}
-          </button>
-          <button class="btn-mini" data-eliminar="${esc(o.operator_id)}" style="color:var(--err)">
-            <iconify-icon icon="solar:trash-bin-trash-linear"></iconify-icon>
-          </button>
-        </div>
+      <div class="mobile-card-footer" style="gap:8px; justify-content:flex-end">
+        <details class="dropdown">
+          <summary title="Datos del Cliente" aria-label="Datos del Cliente">
+            <iconify-icon icon="solar:user-bold-duotone" style="font-size:16px"></iconify-icon>
+          </summary>
+          <ul>
+            <li><button data-mostrar="${esc(o.operator_id)}"><iconify-icon icon="solar:eye-linear"></iconify-icon> Ver ficha</button></li>
+            <li><button data-editar="${esc(o.operator_id)}" data-nombre="${esc(o.nombre)}"><iconify-icon icon="solar:pen-linear"></iconify-icon> Editar</button></li>
+            <li><button data-toggle="${esc(o.operator_id)}" data-activo="${o.activo ? 1 : 0}"><iconify-icon icon="${o.activo ? 'solar:shield-cross-linear' : 'solar:shield-check-linear'}"></iconify-icon> ${o.activo ? 'Desactivar' : 'Activar'}</button></li>
+            <li><button class="text-danger" data-eliminar="${esc(o.operator_id)}"><iconify-icon icon="solar:trash-bin-trash-linear"></iconify-icon> Eliminar</button></li>
+          </ul>
+        </details>
+        <details class="dropdown">
+          <summary title="Suscripción y Accesos" aria-label="Suscripción y Accesos">
+            <iconify-icon icon="solar:crown-star-bold-duotone" style="font-size:16px; color:var(--primary)"></iconify-icon>
+          </summary>
+          <ul>
+            <li><button data-plan="${esc(o.operator_id)}"><iconify-icon icon="solar:crown-star-linear"></iconify-icon> Cambiar plan</button></li>
+            <li><button data-packs="${esc(o.operator_id)}"><iconify-icon icon="solar:wallet-money-linear"></iconify-icon> Bolsa prepago</button></li>
+            <li><button data-claves="${esc(o.operator_id)}"><iconify-icon icon="solar:key-linear"></iconify-icon> Claves API</button></li>
+          </ul>
+        </details>
       </div>
     </div>`).join('') || '<div class="empty-state"><iconify-icon icon="solar:users-group-two-rounded-linear"></iconify-icon><div class="title">Sin clientes</div><div class="desc">Crea el primer cliente para comenzar a integrar empresas.</div></div>';
   }
 
+  // Cierra el dropdown al seleccionar una opción y permite cerrar al hacer clic afuera
+  document.querySelectorAll('details.dropdown ul button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const d = btn.closest('details.dropdown');
+      if (d) d.removeAttribute('open');
+    });
+  });
+
+  // Cierra otros dropdowns cuando se abre uno
+  document.querySelectorAll('details.dropdown').forEach((details) => {
+    details.addEventListener('toggle', () => {
+      if (details.open) {
+        document.querySelectorAll('details.dropdown[open]').forEach((other) => {
+          if (other !== details) other.removeAttribute('open');
+        });
+      }
+    });
+  });
+
+  // Clic fuera cierra cualquier dropdown abierto
+  if (!window._dropdownOutsideClickAttached) {
+    window._dropdownOutsideClickAttached = true;
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('details.dropdown')) {
+        document.querySelectorAll('details.dropdown[open]').forEach((d) => d.removeAttribute('open'));
+      }
+    });
+  }
+
+  const mostrarBtns = document.querySelectorAll('button[data-mostrar]');
+  for (const btn of mostrarBtns) {
+    btn.onclick = () => abrirDetallesOperador(btn.dataset.mostrar);
+  }
+  const editBtns = document.querySelectorAll('button[data-editar]');
+  for (const btn of editBtns) {
+    btn.onclick = () => abrirEditarOperador(btn.dataset.editar, btn.dataset.nombre);
+  }
   const planBtns = document.querySelectorAll('button[data-plan]');
   for (const btn of planBtns) {
     btn.onclick = () => abrirEditarPlan(btn.dataset.plan);
@@ -721,16 +775,128 @@ function abrirEditarPlan(operatorId) {
   $('op-form').showModal();
 }
 
+/** Diálogo: mostrar todos los datos detallados del cliente */
+function abrirDetallesOperador(operatorId) {
+  const op = (state.operadores || []).find((o) => o.operator_id === operatorId);
+  if (!op) return;
+
+  const planInfo = {
+    free: { nombre: 'Gratis', desc: '100 créditos/mes · S/ 0.00' },
+    starter: { nombre: 'Esencial', desc: '1,000 créditos/mes · S/ 25.00' },
+    pro: { nombre: 'Emprendedor', desc: '2,500 créditos/mes · S/ 69.00' },
+    business: { nombre: 'Experto', desc: '7,500 créditos/mes · S/ 149.00' },
+    enterprise: { nombre: 'Corporativo', desc: 'Ilimitado / Medida' },
+  }[op.plan_id] || { nombre: op.plan_id, desc: 'Plan personalizado' };
+
+  $('opf-title').textContent = `Ficha del Cliente · ${op.nombre || operatorId}`;
+  $('opf-body').innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; background:var(--bg-subtle); border:1px solid var(--border); border-radius:10px; padding:12px 16px">
+      <div>
+        <div style="font-size:18px; font-weight:700; color:var(--text-main)">${esc(op.nombre)}</div>
+        <div style="font-size:12px; font-family:monospace; color:var(--text-muted)">${esc(op.operator_id)}</div>
+      </div>
+      <div>
+        ${op.activo ? '<span class="badge b-ok">Activo</span>' : '<span class="badge b-warn">Inactivo</span>'}
+      </div>
+    </div>
+
+    <dl class="kv">
+      <dt>Cliente ID (Inmutable)</dt>
+      <dd><code>${esc(op.operator_id)}</code></dd>
+
+      <dt>Plan Actual</dt>
+      <dd>
+        <div style="display:flex; align-items:center; gap:8px">
+          ${formatPlanBadge(op.plan_id)}
+          <span style="font-size:12px; color:var(--text-muted)">(${esc(planInfo.desc)})</span>
+        </div>
+      </dd>
+
+      <dt>Consumo del Mes</dt>
+      <dd>
+        <div style="margin-bottom:4px">
+          <strong>${Number(op.comprobantes_mes || 0).toLocaleString()}</strong> / ${op.monthly_document_limit === -1 ? 'Sin límite' : Number(op.monthly_document_limit || 0).toLocaleString()} comprobantes emitidos
+        </div>
+        ${formatConsumoProgress(op.comprobantes_mes ?? 0, op.monthly_document_limit ?? 100)}
+      </dd>
+
+      <dt>Bolsa Prepago</dt>
+      <dd>
+        <div style="display:flex; align-items:center; gap:8px">
+          <strong style="color:var(--ok)">${Number(op.creditos_prepago || 0).toLocaleString()}</strong> créditos acumulados sin vencer
+        </div>
+      </dd>
+
+      <dt>Empresas Asignadas</dt>
+      <dd><span class="badge b-info">${op.empresas_count ?? 0} empresas</span></dd>
+
+      <dt>Claves API Activas</dt>
+      <dd><strong>${op.claves_activas ?? 0}</strong> claves en rotación</dd>
+
+      <dt>Fecha de Registro</dt>
+      <dd class="muted">${fechaHora(op.created_at)}</dd>
+    </dl>
+
+    <div class="actions" style="margin-top:16px">
+      <button class="primary" onclick="document.getElementById('op-form').close()">Cerrar Ficha</button>
+    </div>`;
+  $('op-form').showModal();
+}
+
+/** Diálogo: editar datos del cliente (nombre / razón social) */
+function abrirEditarOperador(operatorId, nombreActual) {
+  $('opf-title').textContent = `Editar Cliente · ${operatorId}`;
+  $('opf-body').innerHTML = `
+    <p class="muted" style="margin-top:0">Actualiza los datos del cliente. El <strong>Cliente ID</strong> es inmutable para proteger las integraciones activas.</p>
+    <dl class="kv">
+      <dt><label>Cliente ID</label></dt>
+      <dd>
+        <input value="${esc(operatorId)}" disabled style="width:100%; opacity:0.7; background:var(--bg-subtle)">
+        <span class="muted" style="font-size:11px">Identificador único del cliente (no modificable).</span>
+      </dd>
+      <dt><label for="opf-edit-nombre">Nombre / Razón Social</label></dt>
+      <dd><input id="opf-edit-nombre" value="${esc(nombreActual || '')}" placeholder="p. ej. Hotel PMS S.A.C." style="width:100%"></dd>
+    </dl>
+    <p id="opf-edit-err" class="err-box" hidden></p>
+    <div class="actions">
+      <button class="primary" id="opf-edit-save">Guardar Cambios</button>
+      <button onclick="document.getElementById('op-form').close()">Cancelar</button>
+    </div>`;
+
+  $('opf-edit-save').onclick = async () => {
+    const nombre = $('opf-edit-nombre').value.trim();
+    const err = $('opf-edit-err');
+    if (!nombre) { err.hidden = false; err.textContent = 'El nombre no puede estar vacío.'; return; }
+    err.hidden = true;
+    $('opf-edit-save').disabled = true;
+    try {
+      await apiJson(`/operators/${operatorId}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ nombre }),
+      });
+      $('op-form').close();
+      await cargarOperadores();
+    } catch (e) {
+      err.hidden = false; err.textContent = e.message; $('opf-edit-save').disabled = false;
+    }
+  };
+  $('op-form').showModal();
+}
+
 /** Diálogo: alta de cliente (operator_id + nombre + plan). */
 function abrirNuevoOperador() {
   $('opf-title').textContent = 'Nuevo Cliente';
   $('opf-body').innerHTML = `
     <p class="muted" style="margin-top:0">Un cliente (PMS, ERP, software o empresa) administra sus empresas y emite con su propia API key.</p>
     <dl class="kv">
-      <dt><label for="opf-id">ID del cliente</label></dt>
-      <dd><input id="opf-id" placeholder="p. ej. hotelpms" style="width:100%"></dd>
       <dt><label for="opf-nombre">Nombre / Razón Social</label></dt>
       <dd><input id="opf-nombre" placeholder="p. ej. Hotel PMS S.A.C." style="width:100%"></dd>
+      <dt><label for="opf-id">ID del cliente (Opcional)</label></dt>
+      <dd>
+        <input id="opf-id" placeholder="Dejar vacío para auto-generar (ej. cli_m3k29a1b8f4c20)" style="width:100%">
+        <span class="muted" style="font-size:11px">Si se deja vacío, se generará un ID seguro aleatorio (estilo Stripe).</span>
+      </dd>
       <dt><label for="opf-plan">Plan Inicial</label></dt>
       <dd>
         <select id="opf-plan" style="width:100%">
@@ -752,14 +918,16 @@ function abrirNuevoOperador() {
     const nombre = $('opf-nombre').value.trim();
     const plan_id = $('opf-plan').value;
     const err = $('opf-err');
-    if (!operator_id || !nombre) { err.hidden = false; err.textContent = 'Completa el ID y el nombre.'; return; }
+    if (!nombre) { err.hidden = false; err.textContent = 'Completa el Nombre o Razón Social.'; return; }
     err.hidden = true;
     $('opf-crear').disabled = true;
     try {
+      const payload = { nombre, plan_id };
+      if (operator_id) payload.operator_id = operator_id;
       await apiJson('/operators', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ operator_id, nombre, plan_id }),
+        body: JSON.stringify(payload),
       });
       $('op-form').close();
       await cargarOperadores();
@@ -944,8 +1112,16 @@ async function renderClaves(operatorId) {
       <td class="muted">${fechaHora(k.last_used_at)}</td>
       <td class="muted">${fechaHora(k.created_at)}</td>
       <td>${k.revoked_at ? '<span class="badge b-warn">revocada</span>' : '<span class="badge b-ok">activa</span>'}</td>
-      <td>${k.revoked_at ? '' : `<button data-revoca="${esc(k.id)}">Revocar</button>`}</td>
+      <td style="text-align:right">
+        ${k.revoked_at ? '' : `
+          <button data-revoca="${esc(k.id)}" title="Revocar clave" aria-label="Revocar clave" class="text-danger" style="padding:6px; min-width:32px; height:32px; border-radius:8px; border-color:var(--err-border); background:var(--err-bg); color:var(--err)">
+            <iconify-icon icon="solar:trash-bin-trash-linear" style="font-size:16px"></iconify-icon>
+          </button>
+        `}
+      </td>
     </tr>`).join('') || '<tr><td colspan="6" class="empty">Sin claves. Genera la primera.</td></tr>';
+
+  // Revocar clave
   for (const btn of $('opf-keys').querySelectorAll('button[data-revoca]')) {
     btn.onclick = async () => {
       if (!confirm('¿Revocar esta clave? Dejará de validar de inmediato.')) return;

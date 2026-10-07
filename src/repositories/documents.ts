@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../db/pool.ts';
+import { generateId } from '../lib/ids.ts';
 
 export type SunatState =
   | 'PENDIENTE' | 'EN_COLA_SUNAT' | 'ACEPTADO' | 'ACEPTADO_CON_OBSERVACIONES'
@@ -110,7 +110,7 @@ export interface CreateDocumentInput {
 }
 
 export async function crearDocumento(input: CreateDocumentInput): Promise<DocumentRow> {
-  const id = randomUUID();
+  const id = generateId('doc');
   const { rows } = await query<DocumentRow>(
     `INSERT INTO electronic_documents (
         id, tenant_id, tipo_comprobante, serie, correlativo, nombre_archivo, fecha_emision,
@@ -268,7 +268,7 @@ export async function crearConCorrelativo(
       );
     }
 
-    const id = randomUUID();
+    const id = generateId('doc');
     const { rows } = await client.query<DocumentRow>(
       `INSERT INTO electronic_documents (
           id, tenant_id, tipo_comprobante, serie, correlativo, nombre_archivo, fecha_emision,
@@ -315,7 +315,7 @@ export async function crearResumen(input: {
   payload: unknown;
   idempotencyKey?: string;
 }): Promise<SummaryRow> {
-  const id = randomUUID();
+  const id = generateId('sum');
   try {
     const { rows } = await query<SummaryRow>(
       `INSERT INTO summary_documents (id, tenant_id, tipo, nombre_archivo, fecha_referencia, payload, idempotency_key)

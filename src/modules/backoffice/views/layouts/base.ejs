@@ -7,6 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- Pico CSS v2 (Conditional Theme): Base semántica de alto rendimiento para formularios, tablas y modales -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.conditional.min.css">
 <!-- Iconify Script: Carga ultra-liviana On-Demand de íconos vectoriales SVG limpios (Lucide / Tabler / Carbon) -->
 <script src="https://code.iconify.design/iconify-icon/2.1.0/iconify-icon.min.js"></script>
 <!-- ApexCharts: Gráficos interactivos de alto rendimiento -->
@@ -918,6 +920,122 @@
   .btn-mini:hover {
     color: var(--text-main); background: var(--bg-surface-hover);
     border-color: var(--border-focus);
+  }
+  .btn-group {
+    display: inline-flex; align-items: center; gap: 3px;
+    background: var(--bg-subtle); border: 1px solid var(--border);
+    padding: 2px 3px; border-radius: 8px;
+  }
+  .btn-group .btn-mini {
+    background: transparent; border: none; padding: 4px 6px; border-radius: 5px;
+  }
+  .btn-group .btn-mini:hover {
+    background: var(--bg-surface-hover); color: var(--text-main);
+  }
+  
+  /* Table Dropdown Overflow & Stacking Context Fix */
+  .table-wrap {
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+  .table-wrap:has(details.dropdown[open]),
+  .panel:has(details.dropdown[open]) {
+    overflow: visible !important;
+  }
+  tbody tr:has(details.dropdown[open]) {
+    position: relative;
+    z-index: 100;
+  }
+
+  /* Pico CSS Dropdown Customization for Table Cells */
+  details.dropdown {
+    position: relative;
+    display: inline-block;
+    margin: 0;
+  }
+  details.dropdown[open] {
+    z-index: 1000;
+  }
+  details.dropdown summary {
+    list-style: none;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 8px;
+    min-width: 32px;
+    height: 32px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 8px;
+    background: var(--bg-subtle);
+    border: 1px solid var(--border);
+    color: var(--text-main);
+    user-select: none;
+    transition: all 0.15s ease;
+  }
+  details.dropdown summary::after {
+    display: none !important;
+  }
+  details.dropdown summary::-webkit-details-marker {
+    display: none;
+  }
+  details.dropdown summary:hover {
+    background: var(--bg-surface-hover);
+    border-color: var(--border-focus);
+  }
+  details.dropdown[open] summary {
+    background: var(--primary-subtle);
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+  details.dropdown ul {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    z-index: 9999;
+    min-width: 185px;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.25), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  details.dropdown ul li {
+    margin: 0;
+    padding: 0;
+  }
+  details.dropdown ul li button {
+    width: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 8px;
+    padding: 7px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    border-radius: 6px;
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    text-align: left !important;
+    cursor: pointer;
+    transition: all 0.12s ease;
+  }
+  details.dropdown ul li button:hover {
+    background: var(--bg-surface-hover);
+    color: var(--text-main);
+  }
+  details.dropdown ul li button.text-danger {
+    color: var(--err);
+  }
+  details.dropdown ul li button.text-danger:hover {
+    background: var(--err-bg);
   }
   .btn-copy {
     display: inline-flex; align-items: center; gap: 3px; cursor: pointer;

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { addressSchema } from '../../domain/schemas.ts';
-import { deleteTenant, findTenant, listTenantsByOperator, toPublic, upsertTenant } from '../../repositories/tenants.ts';
+import { deleteTenant, findTenant, listTenantsByOperator, toPublic, updateTenantProfile, upsertTenant } from '../../repositories/tenants.ts';
 import { tenantBelongsToOperator } from '../../repositories/operators.ts';
 import { generateSelfSignedPfx, loadCertificate } from '../../security/certificate.ts';
 import { issueTenantToken, operatorCtx } from '../auth.ts';
@@ -23,6 +23,16 @@ const companyBody = z.object({
   client_id: z.string().optional(),
   client_secret: z.string().optional(),
   environment: z.enum(['beta', 'produccion']).default('beta'),
+  webhook_url: z.string().refine((v) => /^https?:\/\//.test(v), 'La URL del webhook debe iniciar con http(s)://').optional(),
+  webhook_secret: z.string().optional(),
+});
+
+const updateCompanyBody = z.object({
+  ruc: z.string().regex(/^\d{11}$/, 'El RUC debe tener 11 dígitos').optional(),
+  razon_social: z.string().min(1).optional(),
+  nombre_comercial: z.string().optional(),
+  domicilio_fiscal: addressSchema.optional(),
+  environment: z.enum(['beta', 'produccion']).optional(),
   webhook_url: z.string().refine((v) => /^https?:\/\//.test(v), 'La URL del webhook debe iniciar con http(s)://').optional(),
   webhook_secret: z.string().optional(),
 });
@@ -123,6 +133,42 @@ export async function companyRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
     }
     return reply.send(toPublic(tenant));
+  });
+
+  /** Actualiza los datos fiscales de una empresa sin tocar el certificado ni credenciales SOL. */
+  app.patch('/companies/:tenantId', {
+    schema: {
+      tags: ['empresa'],
+      summary: 'Actualizar datos de una empresa',
+      description: 'Actualiza RUC, razón social, domicilio fiscal o webhook de la empresa sin requerir reenviar el certificado.',
+      security: seguridad,
+      params: paramsTenant,
+      body: jsonSchema(updateCompanyBody),
+      response: { 200: respuesta('Empresa actualizada.'), 404: respuesta('No existe.') },
+    },
+  }, async (req, reply) => {
+    try {
+      const { tenantId } = req.params as { tenantId: string };
+      const { operator } = operatorCtx(req);
+      const existing = await findTenant(tenantId);
+      if (!existing || existing.operator_id !== operator.operator_id) {
+        return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
+      }
+      const body = updateCompanyBody.parse(req.body);
+      const updated = await updateTenantProfile(tenantId, {
+        ruc: body.ruc,
+        razonSocial: body.razon_social,
+        nombreComercial: body.nombre_comercial,
+        domicilioFiscal: body.domicilio_fiscal,
+        ambiente: body.environment,
+        webhookUrl: body.webhook_url,
+        webhookSecret: body.webhook_secret,
+      });
+      if (!updated) return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
+      return reply.send(toPublic(updated));
+    } catch (err) {
+      return sendError(reply, err);
+    }
   });
 
   /** Reemite el token de emisión de una empresa. */

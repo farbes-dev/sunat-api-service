@@ -17,14 +17,19 @@ import {
   revokeApiKey,
   setOperatorActive,
   updateOperatorPlan,
+  updateOperatorProfile,
 } from '../../repositories/operators.ts';
 import { findTenant as findTenantRow } from '../../repositories/tenants.ts';
 
 const createOperatorBody = z.object({
-  operator_id: z.string().min(1).max(64),
+  operator_id: z.string().max(64).optional(),
   nombre: z.string().min(1).max(255),
   plan_id: z.string().max(32).optional(),
   monthly_document_limit: z.number().int().optional(),
+});
+
+const updateOperatorBody = z.object({
+  nombre: z.string().min(1).max(255),
 });
 
 const updatePlanBody = z.object({
@@ -57,7 +62,7 @@ const paramsKey = {
   required: ['operatorId', 'keyId'],
   properties: {
     operatorId: { type: 'string', description: 'Identificador del operador.' },
-    keyId: { type: 'string', format: 'uuid', description: 'Identificador de la clave.' },
+    keyId: { type: 'string', description: 'Identificador de la clave (key_...).' },
   },
 };
 
@@ -71,7 +76,7 @@ export async function operatorRoutes(app: FastifyInstance): Promise<void> {
       tags: ['operadores'],
       summary: 'Crear o actualizar un operador',
       description:
-        'Alta idempotente por `operator_id`. Un operador (PMS, ERP, ecommerce) ' +
+        'Alta idempotente por `operator_id` (o auto-generado tipo `cli_...` si se omite). Un operador (PMS, ERP, ecommerce) ' +
         'administra las empresas que le pertenecen con su propia API key.',
       security: seguridad,
       body: jsonSchema(createOperatorBody),
@@ -82,6 +87,28 @@ export async function operatorRoutes(app: FastifyInstance): Promise<void> {
       const body = createOperatorBody.parse(req.body);
       const operator = await createOperator(body.operator_id, body.nombre, body.plan_id, body.monthly_document_limit);
       return reply.send(operator);
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  app.patch('/operators/:operatorId', {
+    schema: {
+      tags: ['operadores'],
+      summary: 'Editar datos del operador / cliente',
+      description: 'Actualiza el nombre / razón social del cliente manteniendo intacto su ID y credenciales.',
+      security: seguridad,
+      params: paramsOperator,
+      body: jsonSchema(updateOperatorBody),
+      response: { 200: respuesta('Cliente actualizado.'), 404: respuesta('Cliente no encontrado.') },
+    },
+  }, async (req, reply) => {
+    try {
+      const { operatorId } = req.params as { operatorId: string };
+      const body = updateOperatorBody.parse(req.body);
+      const updated = await updateOperatorProfile(operatorId, body.nombre);
+      if (!updated) return reply.code(404).send({ code: 404, message: 'Cliente no encontrado' });
+      return reply.send(updated);
     } catch (err) {
       return sendError(reply, err);
     }

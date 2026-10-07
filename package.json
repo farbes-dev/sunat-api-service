@@ -21,7 +21,7 @@
     "xmldsig",
     "fastify"
   ],
-  "author": "Carlos Vidal",
+  "author": "Farbes.Dev <https://farbesofts.net.pe>",
   "license": "MIT",
   "type": "module",
   "dependencies": {
