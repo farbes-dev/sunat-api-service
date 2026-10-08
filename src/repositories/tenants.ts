@@ -23,6 +23,7 @@ export interface TenantRow {
   ambiente: Ambiente;
   webhook_url: string | null;
   webhook_secret: string | null;
+  token_version: number;
   activo: boolean;
   operator_id: string | null;
 }
@@ -225,6 +226,18 @@ export async function listTenantsByOperator(operatorId: string): Promise<TenantR
 export async function deleteTenant(tenantId: string): Promise<boolean> {
   const { rowCount } = await query('DELETE FROM tenant_sunat_profiles WHERE tenant_id = $1', [tenantId]);
   return (rowCount ?? 0) > 0;
+}
+
+/** Invalida todos los tokens previos incrementando la versión y devuelve el tenant actualizado. */
+export async function rotateTenantToken(tenantId: string): Promise<TenantRow | null> {
+  const { rows } = await query<TenantRow>(
+    `UPDATE tenant_sunat_profiles
+     SET token_version = token_version + 1, updated_at = NOW()
+     WHERE tenant_id = $1
+     RETURNING *`,
+    [tenantId],
+  );
+  return rows[0] ?? null;
 }
 
 export interface TenantSecrets {

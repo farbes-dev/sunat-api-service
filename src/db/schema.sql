@@ -19,10 +19,14 @@ CREATE TABLE IF NOT EXISTS tenant_sunat_profiles (
     webhook_url             VARCHAR(500),
     webhook_secret          TEXT,
     logo_path               VARCHAR(500),
+    token_version           INT          NOT NULL DEFAULT 1,
     activo                  BOOLEAN      NOT NULL DEFAULT TRUE,
     created_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ  NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE tenant_sunat_profiles
+    ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 1;
 
 -- Correlativos por serie. El UPDATE ... RETURNING sobre esta fila es el lock
 -- que evita numeración duplicada bajo concurrencia.

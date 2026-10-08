@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { addressSchema } from '../../domain/schemas.ts';
-import { deleteTenant, findTenant, listTenantsByOperator, toPublic, updateTenantProfile, upsertTenant } from '../../repositories/tenants.ts';
+import { deleteTenant, findTenant, listTenantsByOperator, rotateTenantToken, toPublic, updateTenantProfile, upsertTenant } from '../../repositories/tenants.ts';
 import { tenantBelongsToOperator } from '../../repositories/operators.ts';
 import { generateSelfSignedPfx, loadCertificate } from '../../security/certificate.ts';
 import { issueTenantToken, operatorCtx } from '../auth.ts';
@@ -175,19 +175,26 @@ export async function companyRoutes(app: FastifyInstance): Promise<void> {
   app.post('/companies/:tenantId/token', {
     schema: {
       tags: ['empresa'],
-      summary: 'Reemitir el token de emisión',
-      description: 'Genera un nuevo token para la empresa. Los tokens anteriores siguen siendo válidos.',
+      summary: 'Reemitir o rotar el token de emisión',
+      description: 'Genera un nuevo token para la empresa. Si rotate=true se invalidan inmediatamente todos los tokens anteriores.',
       security: seguridad,
       params: paramsTenant,
+      querystring: {
+        type: 'object',
+        properties: {
+          rotate: { type: 'boolean', description: 'Si es true, invalida de inmediato los tokens emitidos anteriormente.' },
+        },
+      },
       response: { 200: respuesta('Nuevo token.'), 404: respuesta('No existe.') },
     },
   }, async (req, reply) => {
     const { tenantId } = req.params as { tenantId: string };
+    const { rotate } = (req.query ?? {}) as { rotate?: boolean };
     const { operator } = operatorCtx(req);
     if (!(await tenantBelongsToOperator(tenantId, operator.operator_id))) {
       return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
     }
-    const tenant = await findTenant(tenantId);
+    const tenant = rotate ? await rotateTenantToken(tenantId) : await findTenant(tenantId);
     if (!tenant) return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
     return reply.send({ token: issueTenantToken(app, tenant) });
   });

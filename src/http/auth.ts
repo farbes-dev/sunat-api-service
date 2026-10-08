@@ -31,8 +31,8 @@ declare module 'fastify' {
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
-    payload: { tenant_id: string; ruc: string };
-    user: { tenant_id: string; ruc: string };
+    payload: { tenant_id: string; ruc: string; v?: number };
+    user: { tenant_id: string; ruc: string; v?: number };
   }
 }
 
@@ -58,6 +58,10 @@ export const authPlugin = fp(async (app: FastifyInstance) => {
     const tenant = await findTenant(req.user.tenant_id);
     if (!tenant || !tenant.activo) {
       return reply.code(401).send({ code: 401, message: 'La empresa no existe o está inactiva' });
+    }
+    // Si el token incluye versión, debe coincidir con la versión actual (revocación activa).
+    if (req.user.v !== undefined && req.user.v !== (tenant.token_version ?? 1)) {
+      return reply.code(401).send({ code: 401, message: 'Token revocado o caducado por rotación' });
     }
     // Los secretos se descifran de forma diferida: sólo si la ruta los necesita.
     let cached: Promise<TenantSecrets> | undefined;
@@ -102,5 +106,10 @@ export function operatorCtx(req: FastifyRequest): OperatorContext {
 
 export function issueTenantToken(app: FastifyInstance, tenant: TenantRow): string {
   // Sin expiración: el token identifica a la empresa, no a una sesión.
-  return app.jwt.sign({ tenant_id: tenant.tenant_id, ruc: tenant.ruc });
+  // Incluye 'v' para permitir revocación o rotación instantánea por el operador.
+  return app.jwt.sign({
+    tenant_id: tenant.tenant_id,
+    ruc: tenant.ruc,
+    v: tenant.token_version ?? 1,
+  });
 }
