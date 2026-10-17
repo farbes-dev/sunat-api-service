@@ -14,6 +14,11 @@ export interface WebhookEvent {
   code?: string;
   description?: string;
   notes?: string[];
+  summaryId?: string;
+  tipo?: 'RC' | 'RA' | string;
+  canal?: 'RC' | 'RA' | string;
+  fechaReferencia?: string;
+  documentos?: Array<{ serieNro: string; estado: string; [key: string]: unknown }>;
 }
 
 /**

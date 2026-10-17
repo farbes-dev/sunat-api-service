@@ -153,8 +153,8 @@ export const EJEMPLO_RESUMEN = {
   ],
 };
 
-/** Comunicación de baja de una factura. */
-export const EJEMPLO_BAJA = {
+/** Comunicación de baja de una factura (vía RA - Comunicación de Baja). */
+export const EJEMPLO_BAJA_FACTURA = {
   correlativo: '1',
   fecGeneracion: '2026-07-29',
   fecComunicacion: '2026-07-30',
@@ -162,6 +162,32 @@ export const EJEMPLO_BAJA = {
     { tipoDoc: '01', serie: 'F001', correlativo: '1', desMotivoBaja: 'ERROR EN LOS CALCULOS' },
   ],
 };
+
+/**
+ * Comunicación de baja de una boleta (vía RC - Resumen Diario con estado 3, art. 14.2 RS 114-2019).
+ * Se envía al mismo endpoint POST /api/v1/voided/send; el microservicio enruta automáticamente a canal RC.
+ * Si la boleta no fue emitida por este microservicio, se pueden enviar `importes` opcionales en el detalle.
+ */
+export const EJEMPLO_BAJA_BOLETA = {
+  fecGeneracion: '2026-07-29',
+  fecComunicacion: '2026-07-30',
+  details: [
+    {
+      tipoDoc: '03',
+      serie: 'B001',
+      correlativo: '1',
+      desMotivoBaja: 'CLIENTE DESISTIO DE LA COMPRA',
+      importes: {
+        total: 90,
+        mtoOperGravadas: 76.27,
+        mtoIGV: 13.73,
+      },
+    },
+  ],
+};
+
+/** Comunicación de baja (alias de compatibilidad para facturas). */
+export const EJEMPLO_BAJA = EJEMPLO_BAJA_FACTURA;
 
 /** Guía de remisión remitente por venta, transporte público. */
 export const EJEMPLO_GUIA = {

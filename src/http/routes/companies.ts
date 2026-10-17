@@ -209,14 +209,18 @@ export async function companyRoutes(app: FastifyInstance): Promise<void> {
       response: { 200: respuesta('Empresa eliminada.'), 404: respuesta('No existe.') },
     },
   }, async (req, reply) => {
-    const { tenantId } = req.params as { tenantId: string };
-    const { operator } = operatorCtx(req);
-    if (!(await tenantBelongsToOperator(tenantId, operator.operator_id))) {
-      return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
+    try {
+      const { tenantId } = req.params as { tenantId: string };
+      const { operator } = operatorCtx(req);
+      if (!(await tenantBelongsToOperator(tenantId, operator.operator_id))) {
+        return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
+      }
+      const ok = await deleteTenant(tenantId);
+      if (!ok) return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
+      return reply.send({ deleted: true });
+    } catch (err) {
+      return sendError(reply, err);
     }
-    const ok = await deleteTenant(tenantId);
-    if (!ok) return reply.code(404).send({ code: 404, message: 'Empresa no encontrada' });
-    return reply.send({ deleted: true });
   });
 
   /** Inspecciona un certificado sin almacenarlo (validación previa). */

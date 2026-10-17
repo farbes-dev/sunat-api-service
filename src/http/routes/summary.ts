@@ -118,8 +118,17 @@ export function summaryRoutes(kind: Kind) {
         const result = kind === 'summary'
           ? await emitirResumen(tenant, s, summarySchema.parse(req.body), { idempotencyKey })
           : await emitirBaja(tenant, s, voidedSchema.parse(req.body), { idempotencyKey });
+
+        if (result.ticket && redisEnabled()) {
+          await getQueue()
+            .add('ticket', { type: 'ticket', tenantId: tenant.tenant_id, ticket: result.ticket }, { delay: 60_000 })
+            .catch(() => undefined);
+        }
+
         return reply.send({
           summaryId: result.summaryId,
+          correlativo: result.correlativo,
+          canal: result.canal,
           xml: result.xml,
           hash: result.hash,
           sunatResponse: result.ticket
@@ -173,12 +182,14 @@ export function summaryRoutes(kind: Kind) {
         let xml: string;
         if (kind === 'summary') {
           const input = summarySchema.parse(req.body);
-          const { xmlId } = nombreResumen(tenant.ruc, input.fecResumen ?? input.fecGeneracion, input.correlativo);
-          xml = buildSummaryXml({ ...input, company: input.company ?? company, xmlId });
+          const correlativo = input.correlativo ?? '1';
+          const { xmlId } = nombreResumen(tenant.ruc, input.fecResumen ?? input.fecGeneracion, correlativo);
+          xml = buildSummaryXml({ ...input, correlativo, company: input.company ?? company, xmlId });
         } else {
           const input = voidedSchema.parse(req.body);
-          const { xmlId } = nombreBaja(tenant.ruc, input.fecComunicacion ?? input.fecGeneracion, input.correlativo);
-          xml = buildVoidedXml({ ...input, company: input.company ?? company, xmlId });
+          const correlativo = input.correlativo ?? '1';
+          const { xmlId } = nombreBaja(tenant.ruc, input.fecComunicacion ?? input.fecGeneracion, correlativo);
+          xml = buildVoidedXml({ ...input, correlativo, company: input.company ?? company, xmlId });
         }
         const s = await secrets();
         const signed = signUbl(xml, s.certificate.privateKeyPem, s.certificate.certificatePem);

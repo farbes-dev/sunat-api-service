@@ -1,6 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { listarDocumentos, obtenerDocumento, type SunatState } from '../../repositories/documents.ts';
+import {
+  listarDocumentos,
+  obtenerDocumento,
+  buscarResumenPorId,
+  buscarResumenPorTicket,
+  type SunatState,
+  type SummaryRow,
+} from '../../repositories/documents.ts';
 import { getStorage } from '../../storage/index.ts';
 import { tenantCtx } from '../auth.ts';
 import { toPublic as toPublicTenant } from '../../repositories/tenants.ts';
@@ -148,6 +155,148 @@ export async function documentRoutes(app: FastifyInstance): Promise<void> {
         .type(contentTypes[tipo])
         .header('content-disposition', `inline; filename="${row.nombre_archivo}.${ext}"`)
         .send(data);
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  const sendSummaryFile = async (
+    row: SummaryRow | null,
+    tipo: 'xml' | 'cdr',
+    tenantId: string,
+    reply: any,
+  ) => {
+    if (!row || row.tenant_id !== tenantId) {
+      return reply.code(404).send({ code: 404, message: 'Resumen no encontrado' });
+    }
+    const path = tipo === 'xml' ? row.xml_path : row.cdr_path;
+    if (!path) {
+      return reply.code(404).send({
+        code: 404,
+        message: tipo === 'cdr'
+          ? 'El resumen no tiene CDR; consulte /summary/status'
+          : 'El resumen no tiene XML',
+      });
+    }
+    const data = await getStorage().get(path);
+    const contentType = tipo === 'cdr' ? 'application/zip' : 'text/xml; charset=utf-8';
+    const ext = tipo === 'cdr' ? 'zip' : 'xml';
+    return reply
+      .type(contentType)
+      .header('content-disposition', `inline; filename="${row.nombre_archivo}.${ext}"`)
+      .send(data);
+  };
+
+  /** Descargar XML o CDR de un resumen por ID */
+  app.get('/summaries/:summaryId/:tipo', {
+    schema: {
+      tags: ['resumen'],
+      summary: 'Descargar el XML o la CDR de un resumen por ID',
+      description: 'Devuelve el artefacto almacenado del resumen (RC o RA). La CDR se entrega como .zip.',
+      security: seguridad,
+      params: {
+        type: 'object',
+        required: ['summaryId', 'tipo'],
+        properties: {
+          summaryId: { type: 'string', description: 'ID del resumen (sum_...).' },
+          tipo: { type: 'string', enum: ['xml', 'cdr'] },
+        },
+      },
+      response: {
+        200: respuesta('Archivo solicitado.'),
+        404: respuesta('El resumen no tiene ese artefacto o no existe.'),
+      },
+    },
+  }, async (req, reply) => {
+    try {
+      const { tenant } = tenantCtx(req);
+      const { summaryId, tipo } = z.object({
+        summaryId: z.string().min(1),
+        tipo: z.enum(['xml', 'cdr']),
+      }).parse(req.params);
+      const row = await buscarResumenPorId(tenant.tenant_id, summaryId);
+      return await sendSummaryFile(row, tipo, tenant.tenant_id, reply);
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  /** Descargar XML o CDR de un resumen por Ticket */
+  app.get('/summaries/by-ticket/:ticket/:tipo', {
+    schema: {
+      tags: ['resumen'],
+      summary: 'Descargar el XML o la CDR de un resumen por Ticket',
+      description: 'Devuelve el artefacto almacenado del resumen (RC o RA) buscando por ticket SUNAT.',
+      security: seguridad,
+      params: {
+        type: 'object',
+        required: ['ticket', 'tipo'],
+        properties: {
+          ticket: { type: 'string', description: 'Ticket devuelto por SUNAT.' },
+          tipo: { type: 'string', enum: ['xml', 'cdr'] },
+        },
+      },
+      response: {
+        200: respuesta('Archivo solicitado.'),
+        404: respuesta('El resumen no tiene ese artefacto o no existe.'),
+      },
+    },
+  }, async (req, reply) => {
+    try {
+      const { tenant } = tenantCtx(req);
+      const { ticket, tipo } = z.object({
+        ticket: z.string().min(1),
+        tipo: z.enum(['xml', 'cdr']),
+      }).parse(req.params);
+      const row = await buscarResumenPorTicket(tenant.tenant_id, ticket);
+      return await sendSummaryFile(row, tipo, tenant.tenant_id, reply);
+    } catch (err) {
+      return sendError(reply, err);
+    }
+  });
+
+  /** Metadatos de un resumen */
+  app.get('/summaries/:summaryId', {
+    schema: {
+      tags: ['resumen'],
+      summary: 'Metadatos de un resumen',
+      description: 'Devuelve información y lista de documentos contenidos en el resumen.',
+      security: seguridad,
+      params: {
+        type: 'object',
+        required: ['summaryId'],
+        properties: {
+          summaryId: { type: 'string', description: 'ID del resumen.' },
+        },
+      },
+      response: {
+        200: respuesta('Metadatos del resumen.'),
+        404: respuesta('Resumen no encontrado.'),
+      },
+    },
+  }, async (req, reply) => {
+    try {
+      const { tenant } = tenantCtx(req);
+      const { summaryId } = z.object({ summaryId: z.string().min(1) }).parse(req.params);
+      const row = await buscarResumenPorId(tenant.tenant_id, summaryId);
+      if (!row || row.tenant_id !== tenant.tenant_id) {
+        return reply.code(404).send({ code: 404, message: 'Resumen no encontrado' });
+      }
+      const payloadObj = (row.payload ?? {}) as { details?: unknown[] };
+      return reply.send({
+        id: row.id,
+        tipo: row.tipo,
+        nombre_archivo: row.nombre_archivo,
+        ticket: row.ticket,
+        estado: row.sunat_state,
+        code: row.sunat_code,
+        description: row.sunat_description,
+        notes: row.sunat_notes,
+        fechaReferencia: row.fecha_referencia,
+        documentos: payloadObj.details ?? [],
+        files: { xml: row.xml_path, cdr: row.cdr_path },
+        created_at: row.created_at,
+      });
     } catch (err) {
       return sendError(reply, err);
     }

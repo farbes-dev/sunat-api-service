@@ -1,5 +1,6 @@
 import { query, withTransaction } from '../db/pool.ts';
 import { generateId } from '../lib/ids.ts';
+import { BusinessError } from '../http/errors.ts';
 
 export type SunatState =
   | 'PENDIENTE' | 'EN_COLA_SUNAT' | 'ACEPTADO' | 'ACEPTADO_CON_OBSERVACIONES'
@@ -55,6 +56,26 @@ export async function reservarCorrelativo(
     [tenantId, tipoComprobante, serie],
   );
   return Number(rows[0]!.ultimo_numero);
+}
+
+/**
+ * Reserva el siguiente correlativo diario de un resumen (RC o RA).
+ * Atómico mediante INSERT ... ON CONFLICT DO UPDATE ... RETURNING.
+ */
+export async function reservarCorrelativoResumen(
+  tenantId: string,
+  tipo: 'RC' | 'RA',
+  dia: string,
+): Promise<number> {
+  const { rows } = await query<{ ultimo: number }>(
+    `INSERT INTO summary_counters (tenant_id, tipo, dia, ultimo)
+     VALUES ($1, $2, $3, 1)
+     ON CONFLICT (tenant_id, tipo, dia)
+     DO UPDATE SET ultimo = summary_counters.ultimo + 1
+     RETURNING ultimo`,
+    [tenantId, tipo, dia],
+  );
+  return Number(rows[0]!.ultimo);
 }
 
 /**
@@ -305,6 +326,19 @@ export interface SummaryRow {
   digest_value: string | null;
   idempotency_key: string | null;
   payload: unknown;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export async function buscarResumenPorNombre(
+  tenantId: string,
+  nombreArchivo: string,
+): Promise<SummaryRow | null> {
+  const { rows } = await query<SummaryRow>(
+    'SELECT * FROM summary_documents WHERE tenant_id = $1 AND nombre_archivo = $2',
+    [tenantId, nombreArchivo],
+  );
+  return rows[0] ?? null;
 }
 
 export async function crearResumen(input: {
@@ -314,28 +348,77 @@ export async function crearResumen(input: {
   fechaReferencia: string;
   payload: unknown;
   idempotencyKey?: string;
+  items?: Array<{ serieNro: string; estado: string }>;
 }): Promise<SummaryRow> {
   const id = generateId('sum');
-  try {
-    const { rows } = await query<SummaryRow>(
+  const payloadJson = JSON.stringify(input.payload);
+
+  return withTransaction(async (client) => {
+    // 1. Verificar si ya existe un resumen con el mismo nombre_archivo
+    const { rows: existentes } = await client.query<SummaryRow>(
+      'SELECT * FROM summary_documents WHERE tenant_id = $1 AND nombre_archivo = $2',
+      [input.tenantId, input.nombreArchivo],
+    );
+
+    let row: SummaryRow;
+    if (existentes[0]) {
+      const exist = existentes[0];
+      const existPayloadJson = JSON.stringify(exist.payload);
+      // Si el contenido es idéntico, es un replay legítimo
+      if (existPayloadJson === payloadJson) {
+        return exist;
+      }
+      // Si el nombre coincide pero el contenido es diferente => 409 CORRELATIVO_EN_USO
+      throw new BusinessError(
+        'CORRELATIVO_EN_USO',
+        `El archivo ${input.nombreArchivo} ya existe con un contenido distinto. Utilice otro correlativo.`,
+        409,
+      );
+    }
+
+    // 2. Verificar si alguna de las boletas ya fue resumida activamente
+    if (input.items && input.items.length > 0) {
+      for (const item of input.items) {
+        const { rows: colisiones } = await client.query<{ summary_id: string }>(
+          `SELECT summary_id FROM summary_items
+           WHERE tenant_id = $1 AND serie_nro = $2 AND estado = $3
+             AND sunat_state NOT IN ('RECHAZADO', 'EXCEPCION')
+           LIMIT 1`,
+          [input.tenantId, item.serieNro, item.estado],
+        );
+        if (colisiones[0]) {
+          throw new BusinessError(
+            'BOLETAS_YA_RESUMIDAS',
+            `El comprobante ${item.serieNro} ya fue incluido en el resumen ${colisiones[0].summary_id} con estado ${item.estado}.`,
+            409,
+          );
+        }
+      }
+    }
+
+    // 3. Insertar summary_document
+    const { rows } = await client.query<SummaryRow>(
       `INSERT INTO summary_documents (id, tenant_id, tipo, nombre_archivo, fecha_referencia, payload, idempotency_key)
        VALUES ($1,$2,$3,$4,$5,$6,$7)
-       ON CONFLICT (tenant_id, nombre_archivo) DO UPDATE SET payload = EXCLUDED.payload, updated_at = NOW()
        RETURNING *`,
-      [id, input.tenantId, input.tipo, input.nombreArchivo, input.fechaReferencia, JSON.stringify(input.payload), input.idempotencyKey ?? null],
+      [id, input.tenantId, input.tipo, input.nombreArchivo, input.fechaReferencia, payloadJson, input.idempotencyKey ?? null],
     );
-    return rows[0]!;
-  } catch (err) {
-    // Dos llamadas con la misma clave en carrera: gana la primera y la segunda
-    // recupera su fila, que es exactamente lo que un reintento necesita.
-    if ((err as { code?: string }).code === '23505') {
-      const previa = input.idempotencyKey
-        ? await buscarResumenPorIdempotencyKey(input.tenantId, input.idempotencyKey)
-        : null;
-      if (previa) return previa;
+    row = rows[0]!;
+
+    // 4. Insertar summary_items
+    if (input.items && input.items.length > 0) {
+      for (const item of input.items) {
+        const itemId = generateId('smi');
+        await client.query(
+          `INSERT INTO summary_items (id, summary_id, tenant_id, serie_nro, estado, sunat_state)
+           VALUES ($1, $2, $3, $4, $5, 'PENDIENTE')`,
+          [itemId, row.id, input.tenantId, item.serieNro, item.estado],
+        );
+      }
     }
-    throw err;
-  }
+
+    return row;
+  });
 }
 
 export async function buscarResumenPorIdempotencyKey(
@@ -366,12 +449,25 @@ export async function actualizarResumen(id: string, u: DocumentUpdate): Promise<
   if (u.digestValue !== undefined) push('digest_value', u.digestValue);
   params.push(id);
   await query(`UPDATE summary_documents SET ${sets.join(', ')} WHERE id = $${params.length}`, params);
+
+  // Si cambia el sunat_state del resumen, sincronizar summary_items
+  if (u.state !== undefined) {
+    await query('UPDATE summary_items SET sunat_state = $1 WHERE summary_id = $2', [u.state, id]);
+  }
 }
 
 export async function buscarResumenPorTicket(tenantId: string, ticket: string): Promise<SummaryRow | null> {
   const { rows } = await query<SummaryRow>(
     'SELECT * FROM summary_documents WHERE tenant_id = $1 AND ticket = $2',
     [tenantId, ticket],
+  );
+  return rows[0] ?? null;
+}
+
+export async function buscarResumenPorId(tenantId: string, id: string): Promise<SummaryRow | null> {
+  const { rows } = await query<SummaryRow>(
+    'SELECT * FROM summary_documents WHERE tenant_id = $1 AND id = $2',
+    [tenantId, id],
   );
   return rows[0] ?? null;
 }

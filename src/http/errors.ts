@@ -27,8 +27,22 @@ export class InvalidTenantInputError extends Error {
   }
 }
 
+export class BusinessError extends Error {
+  readonly code: string;
+  readonly status: number;
+  constructor(code: string, message: string, status = 422) {
+    super(message);
+    this.name = 'BusinessError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
 /** Traduce las excepciones del dominio a respuestas HTTP consistentes. */
 export function sendError(reply: FastifyReply, err: unknown): FastifyReply {
+  if (err instanceof BusinessError) {
+    return reply.code(err.status).send({ code: err.code, message: err.message });
+  }
   if (err instanceof ZodError) {
     return reply.code(400).send({
       code: 400,

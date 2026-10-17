@@ -2,7 +2,7 @@ import { query } from '../db/pool.ts';
 import { getVault } from '../security/secrets.ts';
 import { getStorage, certificateKey } from '../storage/index.ts';
 import { loadCertificate, type CertificateMaterial } from '../security/certificate.ts';
-import { InvalidTenantInputError } from '../http/errors.ts';
+import { BusinessError, InvalidTenantInputError } from '../http/errors.ts';
 import type { Ambiente } from '../sunat/endpoints.ts';
 import type { AddressInput, CompanyInput } from '../domain/schemas.ts';
 
@@ -224,6 +224,23 @@ export async function listTenantsByOperator(operatorId: string): Promise<TenantR
 }
 
 export async function deleteTenant(tenantId: string): Promise<boolean> {
+  const { rows: docs } = await query<{ count: string }>(
+    'SELECT count(*) as count FROM electronic_documents WHERE tenant_id = $1',
+    [tenantId],
+  );
+  const { rows: summaries } = await query<{ count: string }>(
+    'SELECT count(*) as count FROM summary_documents WHERE tenant_id = $1',
+    [tenantId],
+  );
+  const totalDocs = Number(docs[0]?.count ?? 0) + Number(summaries[0]?.count ?? 0);
+  if (totalDocs > 0) {
+    throw new BusinessError(
+      'EMPRESA_CON_DOCUMENTOS',
+      'No se puede eliminar la empresa porque tiene comprobantes o resúmenes emitidos bajo política de retención tributaria',
+      409,
+    );
+  }
+
   const { rowCount } = await query('DELETE FROM tenant_sunat_profiles WHERE tenant_id = $1', [tenantId]);
   return (rowCount ?? 0) > 0;
 }

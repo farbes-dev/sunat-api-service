@@ -124,6 +124,13 @@ probar contra BETA:
 - **Orden de elementos:** los XSD de SUNAT lo exigen. En factura la firma va antes del
   emisor; en retención/percepción va antes del `cbc:ID`. Las pruebas verifican el orden
   con comparaciones de `indexOf`.
+- **Baja de boletas (art. 14.2 RS 114-2019):** Las boletas (`03`) y notas serie `B` (`07`/`08`)
+  **no se anulan con RA** (SUNAT rechaza con `2308`). Se envían mediante Resumen Diario (`RC`)
+  con `ConditionCode = 3`, `ReferenceDate` = fecha de emisión original e `IssueDate` = fecha de
+  comunicación. El microservicio enruta automáticamente según tipo/serie en `POST /api/v1/voided/send`.
+- **Política de retención (art. 87 num. 7 C.T.):** No purgar nunca archivos XML, CDR ni PDF.
+  `Storage` no expone método `delete`, y `DELETE /companies/:tenantId` devuelve `409 EMPRESA_CON_DOCUMENTOS`
+  si la empresa tiene documentos o resúmenes emitidos para proteger el índice tributario.
 
 Las plantillas de [Greenter](https://github.com/thegreenter/xml) (`src/Xml/Templates/`)
 son la referencia para la estructura UBL, pero **no son infalibles**: ante una

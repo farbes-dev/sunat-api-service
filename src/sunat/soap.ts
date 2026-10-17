@@ -16,11 +16,14 @@ export interface SendBillResult {
   cdrZip: Buffer;
 }
 
+export type StatusKind = 'cdr' | 'procesando' | 'inexistente' | 'error';
+
 export interface StatusResult {
-  /** 0 = procesado; 98 = en proceso; 99 = procesado con errores. */
   statusCode: string;
+  kind: StatusKind;
   cdr?: CdrResponse;
   cdrZip?: Buffer;
+  mensaje?: string;
 }
 
 function escapeXml(v: string): string {
@@ -77,6 +80,49 @@ async function post(url: string, soapBody: string): Promise<string> {
   }
 }
 
+export async function parseGetStatusResponse(xml: string): Promise<StatusResult> {
+  const statusCode = extract(xml, 'statusCode')?.trim() ?? '';
+  const content = extract(xml, 'content')?.trim();
+
+  if (statusCode === '98') {
+    return { statusCode, kind: 'procesando' };
+  }
+
+  if (statusCode === '0127') {
+    const msg = content ? Buffer.from(content, 'base64').toString('utf8') : 'El ticket no existe';
+    return { statusCode, kind: 'inexistente', mensaje: msg };
+  }
+
+  if (!content) {
+    const message = extract(xml, 'statusMessage')?.trim() ?? `SUNAT respondió status ${statusCode} sin contenido`;
+    return { statusCode, kind: 'error', mensaje: message };
+  }
+
+  const buffer = Buffer.from(content, 'base64');
+  const isZip = buffer.length >= 2 && buffer[0] === 0x50 && buffer[1] === 0x4B; // 'PK'
+
+  if ((statusCode === '0' || statusCode === '99') && isZip) {
+    try {
+      const cdr = await parseCdrZip(buffer);
+      return { statusCode, kind: 'cdr', cdrZip: buffer, cdr };
+    } catch (err) {
+      return { statusCode, kind: 'error', mensaje: (err as Error).message };
+    }
+  }
+
+  if (isZip) {
+    try {
+      const cdr = await parseCdrZip(buffer);
+      return { statusCode, kind: 'cdr', cdrZip: buffer, cdr };
+    } catch {
+      // Fallback a error
+    }
+  }
+
+  const mensaje = buffer.toString('utf8');
+  return { statusCode, kind: 'error', mensaje };
+}
+
 export class SunatSoapClient {
   private readonly ambiente: Ambiente;
   private readonly creds: SolCredentials;
@@ -113,11 +159,7 @@ export class SunatSoapClient {
   async getStatus(ticket: string, servicio: 'cpe' | 'otros' = 'cpe'): Promise<StatusResult> {
     const body = `<ser:getStatus><ticket>${escapeXml(ticket)}</ticket></ser:getStatus>`;
     const xml = await post(this.url(servicio), envelope(this.creds, body));
-    const statusCode = extract(xml, 'statusCode')?.trim() ?? '';
-    const content = extract(xml, 'content')?.trim();
-    if (!content) return { statusCode };
-    const cdrZip = Buffer.from(content, 'base64');
-    return { statusCode, cdrZip, cdr: await parseCdrZip(cdrZip) };
+    return parseGetStatusResponse(xml);
   }
 
   /**
@@ -131,9 +173,18 @@ export class SunatSoapClient {
     const content = extract(xml, 'content')?.trim();
     if (!content) {
       const message = extract(xml, 'statusMessage')?.trim() ?? '';
-      return { statusCode, cdr: { accepted: false, severity: 'error', id: `${serie}-${correlativo}`, code: statusCode, description: message, notes: [] } };
+      return {
+        statusCode,
+        kind: 'error',
+        mensaje: message,
+        cdr: { accepted: false, severity: 'error', id: `${serie}-${correlativo}`, code: statusCode, description: message, notes: [] },
+      };
     }
     const cdrZip = Buffer.from(content, 'base64');
-    return { statusCode, cdrZip, cdr: await parseCdrZip(cdrZip) };
+    const isZip = cdrZip.length >= 2 && cdrZip[0] === 0x50 && cdrZip[1] === 0x4B;
+    if (isZip) {
+      return { statusCode, kind: 'cdr', cdrZip, cdr: await parseCdrZip(cdrZip) };
+    }
+    return { statusCode, kind: 'error', mensaje: cdrZip.toString('utf8') };
   }
 }

@@ -230,7 +230,7 @@ export const summaryDetailSchema = z.object({
 });
 
 export const summarySchema = z.object({
-  correlativo: codigo,
+  correlativo: codigo.optional(),
   fecGeneracion: z.string(),
   fecResumen: z.string().optional(),
   moneda: codigo.default('PEN'),
@@ -243,10 +243,26 @@ export const voidedDetailSchema = z.object({
   serie: codigo,
   correlativo: codigo,
   desMotivoBaja: z.string(),
+  importes: z.object({
+    total: importe,
+    mtoOperGravadas: importe.optional(),
+    mtoOperExoneradas: importe.optional(),
+    mtoOperInafectas: importe.optional(),
+    mtoOperExportacion: importe.optional(),
+    mtoOperGratuitas: importe.optional(),
+    mtoOtrosCargos: importe.optional(),
+    mtoIGV: importe.optional(),
+    mtoISC: importe.optional(),
+    mtoOtrosTributos: importe.optional(),
+    mtoIcbper: importe.optional(),
+    porcentajeIgv: importe.optional(),
+    clienteTipo: codigo.optional(),
+    clienteNro: codigo.optional(),
+  }).optional(),
 });
 
 export const voidedSchema = z.object({
-  correlativo: codigo,
+  correlativo: codigo.optional(),
   fecGeneracion: z.string(),
   fecComunicacion: z.string().optional(),
   company: companySchema.optional(),

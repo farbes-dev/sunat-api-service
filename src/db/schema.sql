@@ -99,6 +99,34 @@ CREATE TABLE IF NOT EXISTS summary_documents (
     UNIQUE (tenant_id, nombre_archivo)
 );
 
+-- Secuencia de correlativos diarios para resúmenes (RC) y bajas (RA).
+-- Garantiza numeración consecutiva y única por día y empresa.
+CREATE TABLE IF NOT EXISTS summary_counters (
+    tenant_id VARCHAR(64) NOT NULL REFERENCES tenant_sunat_profiles(tenant_id) ON DELETE CASCADE,
+    tipo      VARCHAR(2)  NOT NULL CHECK (tipo IN ('RC', 'RA')),
+    dia       DATE        NOT NULL,
+    ultimo    INT         NOT NULL DEFAULT 1,
+    PRIMARY KEY (tenant_id, tipo, dia)
+);
+
+-- Ítems incluidos en resúmenes diarios (RC) y bajas (RA) para evitar duplicación
+-- por carreras de red o envíos con correlativos distintos.
+CREATE TABLE IF NOT EXISTS summary_items (
+    id          VARCHAR(64) PRIMARY KEY,
+    summary_id  VARCHAR(64) NOT NULL REFERENCES summary_documents(id) ON DELETE CASCADE,
+    tenant_id   VARCHAR(64) NOT NULL REFERENCES tenant_sunat_profiles(tenant_id) ON DELETE CASCADE,
+    serie_nro   VARCHAR(30) NOT NULL,
+    estado      VARCHAR(2)  NOT NULL,
+    sunat_state VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Índice único parcial: no permite resumir la misma boleta con el mismo estado
+-- a menos que el resumen anterior haya sido RECHAZADO o EXCEPCION.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_summary_items_activos
+ON summary_items (tenant_id, serie_nro, estado)
+WHERE sunat_state NOT IN ('RECHAZADO', 'EXCEPCION');
+
 -- Operadores (PMS, ERP, ecommerce) que administran empresas emisoras.
 -- Cada operador tiene sus propias API keys (varias activas => rotación con
 -- solapamiento) y sólo ve las empresas que le pertenecen (relación 1:N).

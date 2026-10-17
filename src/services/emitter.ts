@@ -27,6 +27,7 @@ import { buildDespatchXml, type DespatchDoc } from '../ubl/despatch.ts';
 import { GreRestClient } from '../sunat/gre.ts';
 import { parseCdrZip } from '../sunat/cdr.ts';
 import { query } from '../db/pool.ts';
+import { BusinessError } from '../http/errors.ts';
 
 export class ValidationError extends Error {
   readonly errors: string[];
@@ -234,11 +235,23 @@ async function guardarPdf(
 export interface ResumenResult {
   summaryId: string;
   fileName: string;
+  correlativo: string;
   xml: string;
+  canal?: 'RC' | 'RA';
   hash: string;
   ticket?: string;
   state: string;
   error?: string;
+}
+
+/** Enrutamiento de canal de baja según tipo de comprobante y serie (RS 114-2019 art. 14.2) */
+export function canalDeBaja(tipoDoc: string, serie: string): 'RC' | 'RA' {
+  const s = serie.toUpperCase();
+  if (tipoDoc === '03') return 'RC';
+  if ((tipoDoc === '07' || tipoDoc === '08') && s.startsWith('B')) return 'RC';
+  if (tipoDoc === '01') return 'RA';
+  if ((tipoDoc === '07' || tipoDoc === '08') && s.startsWith('F')) return 'RA';
+  throw new BusinessError('TIPO_DOC_INVALIDO_BAJA', `No se admite baja para tipo de comprobante ${tipoDoc} serie ${serie}`);
 }
 
 /** Envía un Resumen Diario de Boletas (RC). Devuelve el ticket de SUNAT. */
@@ -247,23 +260,125 @@ export async function emitirResumen(
   options: { idempotencyKey?: string } = {},
 ): Promise<ResumenResult> {
   const company = input.company ?? companyOf(tenant);
-  // El ID/nombre del RC debe llevar la fecha de generación del resumen
-  // (IssueDate = fecResumen); SUNAT rechaza con 2346 si no coinciden.
   const fechaResumen = input.fecResumen ?? input.fecGeneracion;
-  const { name, xmlId } = nombreResumen(tenant.ruc, fechaResumen, input.correlativo);
-  const doc: SummaryDoc = { ...input, company, xmlId };
-  return enviarAsincrono(tenant, secrets, 'RC', name, buildSummaryXml(doc), fechaResumen, input, options);
+  const diaIso = isoDate(fechaResumen);
+
+  const correlativo = input.correlativo
+    ? String(input.correlativo)
+    : String(await repo.reservarCorrelativoResumen(tenant.tenant_id, 'RC', diaIso));
+
+  const { name, xmlId } = nombreResumen(tenant.ruc, fechaResumen, correlativo);
+  const doc: SummaryDoc = { ...input, correlativo, company, xmlId };
+  const res = await enviarAsincrono(tenant, secrets, 'RC', name, correlativo, buildSummaryXml(doc), fechaResumen, { ...input, correlativo }, options);
+  return { ...res, canal: 'RC' };
 }
 
-/** Envía una Comunicación de Baja (RA). Devuelve el ticket de SUNAT. */
+/** Envía una Comunicación de Baja (RA para facturas/notas F, o RC estado 3 para boletas/notas B). */
 export async function emitirBaja(
   tenant: TenantRow, secrets: TenantSecrets, input: VoidedInput,
   options: { idempotencyKey?: string } = {},
 ): Promise<ResumenResult> {
   const company = input.company ?? companyOf(tenant);
-  const { name, xmlId } = nombreBaja(tenant.ruc, input.fecComunicacion ?? input.fecGeneracion, input.correlativo);
-  const doc: VoidedDoc = { ...input, company, xmlId };
-  return enviarAsincrono(tenant, secrets, 'RA', name, buildVoidedXml(doc), input.fecGeneracion, input, options);
+  const fechaComunicacion = input.fecComunicacion ?? input.fecGeneracion;
+  const diaIso = isoDate(fechaComunicacion);
+
+  // 1. Determinar canales de los comprobantes
+  const canales = new Set<'RC' | 'RA'>();
+  for (const det of input.details) {
+    canales.add(canalDeBaja(det.tipoDoc, det.serie));
+  }
+  if (canales.size > 1) {
+    throw new BusinessError('BAJA_CANALES_MIXTOS', 'No se puede mezclar comprobantes de canal RA (facturas) y RC (boletas) en una misma solicitud de baja');
+  }
+
+  const canal = Array.from(canales)[0] ?? 'RA';
+
+  // Si es canal RA (facturas, notas F)
+  if (canal === 'RA') {
+    const correlativo = input.correlativo
+      ? String(input.correlativo)
+      : String(await repo.reservarCorrelativoResumen(tenant.tenant_id, 'RA', diaIso));
+
+    const { name, xmlId } = nombreBaja(tenant.ruc, fechaComunicacion, correlativo);
+    const doc: VoidedDoc = { ...input, correlativo, company, xmlId };
+    const res = await enviarAsincrono(tenant, secrets, 'RA', name, correlativo, buildVoidedXml(doc), input.fecGeneracion, { ...input, correlativo }, options);
+    return { ...res, canal: 'RA' };
+  }
+
+  // Canal RC: Resumen Diario con ConditionCode = 3 (Anulado)
+  const correlativo = input.correlativo
+    ? String(input.correlativo)
+    : String(await repo.reservarCorrelativoResumen(tenant.tenant_id, 'RC', diaIso));
+
+  const { name, xmlId } = nombreResumen(tenant.ruc, fechaComunicacion, correlativo);
+
+  const rcDetails: SummaryInput['details'] = [];
+  const boletaIdsToAnular: string[] = [];
+
+  for (const det of input.details) {
+    const correlativoNum = Number(det.correlativo);
+    const docBd = Number.isFinite(correlativoNum)
+      ? await repo.buscarDocumento(tenant.tenant_id, det.tipoDoc, det.serie, correlativoNum)
+      : null;
+
+    if (docBd) {
+      if (docBd.sunat_state !== 'ACEPTADO' && docBd.sunat_state !== 'ACEPTADO_CON_OBSERVACIONES') {
+        throw new BusinessError('BOLETA_NO_ACEPTADA', `El comprobante ${det.serie}-${det.correlativo} está en estado ${docBd.sunat_state}; solo se pueden anular comprobantes aceptados`);
+      }
+      boletaIdsToAnular.push(docBd.id);
+    }
+
+    const payloadBd = (docBd?.payload ?? {}) as Record<string, unknown>;
+    const importes = det.importes;
+
+    const total = importes?.total ?? Number(docBd?.monto_total ?? payloadBd.mtoImpVenta ?? payloadBd.total);
+    if (!Number.isFinite(total)) {
+      throw new BusinessError('BOLETA_DESCONOCIDA', `No se encontraron importes para el comprobante ${det.serie}-${det.correlativo}; proporcione details[].importes si no fue emitido por este microservicio`);
+    }
+
+    const clienteTipo = importes?.clienteTipo ?? docBd?.cliente_tipo_doc ?? (payloadBd.client as any)?.tipoDoc ?? '1';
+    const clienteNro = importes?.clienteNro ?? docBd?.cliente_num_doc ?? (payloadBd.client as any)?.numDoc ?? '00000000';
+
+    rcDetails.push({
+      tipoDoc: det.tipoDoc,
+      serieNro: `${det.serie}-${det.correlativo}`,
+      estado: '3', // Anulado
+      clienteTipo,
+      clienteNro,
+      total,
+      mtoOperGravadas: importes?.mtoOperGravadas ?? (payloadBd.mtoOperGravadas as number | undefined),
+      mtoOperExoneradas: importes?.mtoOperExoneradas ?? (payloadBd.mtoOperExoneradas as number | undefined),
+      mtoOperInafectas: importes?.mtoOperInafectas ?? (payloadBd.mtoOperInafectas as number | undefined),
+      mtoOperExportacion: importes?.mtoOperExportacion ?? (payloadBd.mtoOperExportacion as number | undefined),
+      mtoOperGratuitas: importes?.mtoOperGratuitas ?? (payloadBd.mtoOperGratuitas as number | undefined),
+      mtoOtrosCargos: importes?.mtoOtrosCargos ?? (payloadBd.mtoOtrosCargos as number | undefined),
+      mtoIGV: importes?.mtoIGV ?? (payloadBd.mtoIGV as number | undefined),
+      mtoISC: importes?.mtoISC ?? (payloadBd.mtoISC as number | undefined),
+      mtoOtrosTributos: importes?.mtoOtrosTributos ?? (payloadBd.mtoOtrosTributos as number | undefined),
+      mtoIcbper: importes?.mtoIcbper ?? (payloadBd.mtoIcbper as number | undefined),
+      porcentajeIgv: importes?.porcentajeIgv ?? (payloadBd.porcentajeIgv as number | undefined),
+    });
+  }
+
+  const doc: SummaryDoc = {
+    correlativo,
+    fecGeneracion: input.fecGeneracion,
+    fecResumen: fechaComunicacion,
+    moneda: 'PEN',
+    company,
+    xmlId,
+    details: rcDetails,
+  };
+
+  const payloadGuardar = {
+    ...input,
+    correlativo,
+    canal: 'RC',
+    boletasAfectadas: boletaIdsToAnular,
+  };
+
+  const res = await enviarAsincrono(tenant, secrets, 'RC', name, correlativo, buildSummaryXml(doc), input.fecGeneracion, payloadGuardar, options);
+  return { ...res, canal: 'RC' };
 }
 
 async function enviarAsincrono(
@@ -271,6 +386,7 @@ async function enviarAsincrono(
   secrets: TenantSecrets,
   tipo: 'RC' | 'RA',
   fileName: string,
+  correlativo: string,
   unsignedXml: string,
   fechaReferencia: string,
   payload: unknown,
@@ -278,6 +394,17 @@ async function enviarAsincrono(
 ): Promise<ResumenResult> {
   const storage = getStorage();
   const signed = signUbl(unsignedXml, secrets.certificate.privateKeyPem, secrets.certificate.certificatePem);
+
+  // Extraer items para validación de boletas ya resumidas
+  let items: Array<{ serieNro: string; estado: string }> | undefined;
+  const p = payload as { details?: Array<{ tipoDoc?: string; serie?: string; correlativo?: string; serieNro?: string; estado?: string }> };
+  if (Array.isArray(p.details)) {
+    items = p.details.map((d) => ({
+      serieNro: d.serieNro ?? `${d.serie}-${d.correlativo}`,
+      estado: d.estado ?? (tipo === 'RA' ? '3' : '1'),
+    }));
+  }
+
   const row = await repo.crearResumen({
     tenantId: tenant.tenant_id,
     tipo,
@@ -285,13 +412,14 @@ async function enviarAsincrono(
     fechaReferencia: isoDate(fechaReferencia),
     payload,
     idempotencyKey: options.idempotencyKey,
+    items,
   });
 
   // La fila ya existía (reintento con la misma clave o el mismo nombre de
   // archivo) y ya fue enviada: devolver su ticket en vez de mandar otro igual.
   if (row.ticket) {
     return {
-      summaryId: row.id, fileName, xml: signed.xml, hash: signed.digestValue,
+      summaryId: row.id, fileName, correlativo, xml: signed.xml, hash: signed.digestValue,
       ticket: row.ticket, state: row.sunat_state,
     };
   }
@@ -304,7 +432,7 @@ async function enviarAsincrono(
     const zip = await zipXml(fileName, signed.xml);
     const ticket = await soapClient(tenant, secrets).sendSummary(fileName, zip);
     await repo.actualizarResumen(row.id, { ticket, state: 'EN_COLA_SUNAT' });
-    return { summaryId: row.id, fileName, xml: signed.xml, hash: signed.digestValue, ticket, state: 'EN_COLA_SUNAT' };
+    return { summaryId: row.id, fileName, correlativo, xml: signed.xml, hash: signed.digestValue, ticket, state: 'EN_COLA_SUNAT' };
   } catch (err) {
     const isSunat = err instanceof SunatError;
     await repo.actualizarResumen(row.id, {
@@ -313,7 +441,7 @@ async function enviarAsincrono(
       description: (err as Error).message,
     });
     return {
-      summaryId: row.id, fileName, xml: signed.xml, hash: signed.digestValue,
+      summaryId: row.id, fileName, correlativo, xml: signed.xml, hash: signed.digestValue,
       state: 'EXCEPCION', error: (err as Error).message,
     };
   }
@@ -321,37 +449,97 @@ async function enviarAsincrono(
 
 /** Consulta el estado de un ticket (RC/RA) y persiste la CDR si ya está lista. */
 export async function consultarTicket(tenant: TenantRow, secrets: TenantSecrets, ticket: string) {
-  const result = await soapClient(tenant, secrets).getStatus(ticket);
   const row = await repo.buscarResumenPorTicket(tenant.tenant_id, ticket);
 
-  if (result.cdr && row) {
-    const state = result.cdr.severity === 'aceptado'
-      ? 'ACEPTADO'
-      : result.cdr.severity === 'observacion' ? 'ACEPTADO_CON_OBSERVACIONES' : 'RECHAZADO';
-    let cdrPath: string | undefined;
-    if (result.cdrZip) {
-      cdrPath = await getStorage().put(
-        artifactKey(tenant.ruc, isoDate(row.fecha_referencia), `R-${row.nombre_archivo}`, 'zip'),
-        result.cdrZip,
-        'application/zip',
-      );
+  // Cortocircuito: si la fila ya tiene CDR guardado y estado final, devolverlo sin llamar a SUNAT.
+  if (row?.cdr_path && (row.sunat_state === 'ACEPTADO' || row.sunat_state === 'ACEPTADO_CON_OBSERVACIONES' || row.sunat_state === 'RECHAZADO')) {
+    let zipBuffer: Buffer | undefined;
+    let cdrObj: CdrResponse | undefined;
+    try {
+      zipBuffer = await getStorage().get(row.cdr_path);
+      cdrObj = await parseCdrZip(zipBuffer);
+    } catch {
+      // Si falla leer el storage, continuamos consultando normalmente
     }
-    await repo.actualizarResumen(row.id, {
-      state: state as repo.SunatState,
-      code: result.cdr.code,
-      description: result.cdr.description,
-      notes: result.cdr.notes.length ? result.cdr.notes : null,
-      cdrPath: cdrPath ?? null,
-    });
+
+    if (zipBuffer && cdrObj) {
+      return {
+        ticket,
+        statusCode: row.sunat_code ?? '0',
+        estado: row.sunat_state,
+        procesando: false,
+        cdrResponse: cdrObj,
+        cdrZip: zipBuffer.toString('base64'),
+      };
+    }
+  }
+
+  const result = await soapClient(tenant, secrets).getStatus(ticket);
+
+  let estado: 'PROCESANDO' | 'ACEPTADO' | 'ACEPTADO_CON_OBSERVACIONES' | 'RECHAZADO' | 'TICKET_INEXISTENTE' | 'ERROR_SUNAT';
+
+  if (result.kind === 'procesando') {
+    estado = 'PROCESANDO';
+  } else if (result.kind === 'inexistente') {
+    estado = 'TICKET_INEXISTENTE';
+  } else if (result.kind === 'cdr' && result.cdr) {
+    estado = result.cdr.severity === 'aceptado'
+      ? 'ACEPTADO'
+      : result.cdr.severity === 'observacion'
+      ? 'ACEPTADO_CON_OBSERVACIONES'
+      : 'RECHAZADO';
+
+    if (row) {
+      let cdrPath: string | undefined;
+      if (result.cdrZip) {
+        cdrPath = await getStorage().put(
+          artifactKey(tenant.ruc, isoDate(row.fecha_referencia), `R-${row.nombre_archivo}`, 'zip'),
+          result.cdrZip,
+          'application/zip',
+        );
+      }
+      await repo.actualizarResumen(row.id, {
+        state: estado as repo.SunatState,
+        code: result.cdr.code,
+        description: result.cdr.description,
+        notes: result.cdr.notes.length ? result.cdr.notes : null,
+        cdrPath: cdrPath ?? null,
+      });
+
+      // Si el ticket fue aceptado y contiene boletas anuladas por RC de baja, actualizarlas a ANULADO
+      if (estado === 'ACEPTADO' || estado === 'ACEPTADO_CON_OBSERVACIONES') {
+        const payloadObj = (row.payload ?? {}) as { boletasAfectadas?: string[]; details?: Array<{ tipoDoc: string; serie: string; correlativo: string }> };
+        if (Array.isArray(payloadObj.boletasAfectadas)) {
+          for (const docId of payloadObj.boletasAfectadas) {
+            await repo.actualizarDocumento(docId, { state: 'ANULADO' });
+          }
+        }
+        if (row.tipo === 'RA' && Array.isArray(payloadObj.details)) {
+          for (const d of payloadObj.details) {
+            const num = Number(d.correlativo);
+            if (Number.isFinite(num)) {
+              const docBd = await repo.buscarDocumento(tenant.tenant_id, d.tipoDoc, d.serie, num);
+              if (docBd) {
+                await repo.actualizarDocumento(docBd.id, { state: 'ANULADO' });
+              }
+            }
+          }
+        }
+      }
+    }
+  } else {
+    estado = 'ERROR_SUNAT';
   }
 
   return {
     ticket,
     statusCode: result.statusCode,
+    estado,
     /** 98 = SUNAT aún está procesando el resumen. */
-    procesando: result.statusCode === '98',
+    procesando: result.kind === 'procesando' || result.statusCode === '98',
     cdrResponse: result.cdr,
     cdrZip: result.cdrZip?.toString('base64'),
+    mensaje: result.mensaje,
   };
 }
 

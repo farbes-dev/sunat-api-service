@@ -6,11 +6,12 @@ import { randomBytes } from 'node:crypto';
  * - ten: Empresas / Tenants
  * - doc: Comprobantes electrónicos individuales (Facturas, Boletas, NC, ND, Guías, Ret, Perc)
  * - sum: Resúmenes diarios (RC) y bajas (RA)
+ * - smi: Ítems de resúmenes (boletas/comprobantes resumidos)
  * - sub: Ciclos de suscripción mensual
  * - pck: Lotes o packs de créditos prepago
  * - key: Metadatos de claves API
  */
-export type IdPrefix = 'cli' | 'ten' | 'doc' | 'sum' | 'sub' | 'pck' | 'key';
+export type IdPrefix = 'cli' | 'ten' | 'doc' | 'sum' | 'smi' | 'sub' | 'pck' | 'key';
 
 /**
  * Genera un identificador opaco, seguro y cronológicamente ordenable (k-sortable).

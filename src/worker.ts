@@ -3,6 +3,7 @@ import pino from 'pino';
 import { config } from './config.ts';
 import { BACKOFF_DELAYS_MS, QUEUE_NAME, getConnection, getQueue, type EmisionJob } from './queue/index.ts';
 import { findTenant, loadSecrets } from './repositories/tenants.ts';
+import { buscarResumenPorTicket } from './repositories/documents.ts';
 import {
   consultarTicket, consultarTicketGuia, emitirBaja, emitirGuia,
   emitirResumen, emitirRetPer, emitirVenta,
@@ -102,6 +103,37 @@ async function procesar(job: Job<EmisionJob>): Promise<unknown> {
         await getQueue().add('ticket', data, { delay: 120_000 });
         return { ticket: data.ticket, statusCode: result.statusCode, procesando: true };
       }
+      if (result.estado === 'TICKET_INEXISTENTE' || result.estado === 'ERROR_SUNAT') {
+        log.warn({ ticket: data.ticket, estado: result.estado, statusCode: result.statusCode, mensaje: result.mensaje }, 'ticket no procesado exitosamente por SUNAT');
+        return { ticket: data.ticket, statusCode: result.statusCode, estado: result.estado };
+      }
+      let summaryId: string | undefined;
+      let tipo: string | undefined;
+      let canal: string | undefined;
+      let fechaReferencia: string | undefined;
+      let documentos: Array<{ serieNro: string; estado: string }> | undefined;
+
+      try {
+        const sumRow = await buscarResumenPorTicket(tenant.tenant_id, data.ticket);
+        if (sumRow) {
+          summaryId = sumRow.id;
+          tipo = sumRow.tipo;
+          const p = (sumRow.payload ?? {}) as { canal?: string; details?: Array<{ tipoDoc?: string; serie?: string; correlativo?: string; serieNro?: string; estado?: string }> };
+          canal = p.canal ?? sumRow.tipo;
+          fechaReferencia = sumRow.fecha_referencia instanceof Date
+            ? sumRow.fecha_referencia.toISOString().split('T')[0]
+            : String(sumRow.fecha_referencia);
+          if (Array.isArray(p.details)) {
+            documentos = p.details.map((d) => ({
+              serieNro: d.serieNro ?? `${d.serie}-${d.correlativo}`,
+              estado: d.estado ?? (sumRow.tipo === 'RA' ? '3' : '1'),
+            }));
+          }
+        }
+      } catch (err) {
+        log.warn({ err, ticket: data.ticket }, 'error al cargar datos del resumen para webhook');
+      }
+
       await notify(tenant, {
         event: 'resumen.procesado',
         tenant_id: tenant.tenant_id,
@@ -111,6 +143,11 @@ async function procesar(job: Job<EmisionJob>): Promise<unknown> {
         code: result.cdrResponse?.code,
         description: result.cdrResponse?.description,
         notes: result.cdrResponse?.notes,
+        summaryId,
+        tipo,
+        canal,
+        fechaReferencia,
+        documentos,
       }).catch((err) => log.warn({ err }, 'webhook falló'));
       return { ticket: data.ticket, statusCode: result.statusCode, code: result.cdrResponse?.code };
     }

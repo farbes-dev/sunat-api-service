@@ -13,9 +13,12 @@ import { signUbl } from '../src/ubl/sign.ts';
 import { generateSelfSignedPfx, loadCertificate } from '../src/security/certificate.ts';
 import { LocalAesVault } from '../src/security/secrets.ts';
 import { parseCdrXml } from '../src/sunat/cdr.ts';
+import { parseGetStatusResponse } from '../src/sunat/soap.ts';
+import { zipXml } from '../src/sunat/zip.ts';
 import { clasificar, esReintentable } from '../src/sunat/errors.ts';
 import { qrText } from '../src/services/qr.ts';
 import { nombreResumen } from '../src/services/naming.ts';
+import { canalDeBaja } from '../src/services/emitter.ts';
 import type { SaleDoc } from '../src/ubl/types.ts';
 
 const company = {
@@ -538,3 +541,165 @@ test('UBL: el resumen diario acepta otra moneda y notas que afectan boletas', ()
   assert.match(xml, /<cbc:ConditionCode>3<\/cbc:ConditionCode>/);
   assert.match(xml, /<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>B001-1<\/cbc:ID><cbc:DocumentTypeCode>03<\/cbc:DocumentTypeCode>/);
 });
+
+test('getStatus: respuesta SOAP con 0127 (ticket inexistente) no lanza y devuelve kind=inexistente', async () => {
+  const soapXml = `
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+      <soapenv:Body>
+        <br:getStatusResponse xmlns:br="http://service.sunat.gob.pe">
+          <status>
+            <statusCode>0127</statusCode>
+            <content>${Buffer.from('El ticket no existe').toString('base64')}</content>
+          </status>
+        </br:getStatusResponse>
+      </soapenv:Body>
+    </soapenv:Envelope>`;
+  const res = await parseGetStatusResponse(soapXml);
+  assert.equal(res.statusCode, '0127');
+  assert.equal(res.kind, 'inexistente');
+  assert.equal(res.mensaje, 'El ticket no existe');
+  assert.equal(res.cdr, undefined);
+  assert.equal(res.cdrZip, undefined);
+});
+
+test('getStatus: respuesta SOAP con 98 (procesando) devuelve kind=procesando', async () => {
+  const soapXml = `
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+      <soapenv:Body>
+        <br:getStatusResponse xmlns:br="http://service.sunat.gob.pe">
+          <status>
+            <statusCode>98</statusCode>
+          </status>
+        </br:getStatusResponse>
+      </soapenv:Body>
+    </soapenv:Envelope>`;
+  const res = await parseGetStatusResponse(soapXml);
+  assert.equal(res.statusCode, '98');
+  assert.equal(res.kind, 'procesando');
+  assert.equal(res.cdr, undefined);
+});
+
+test('getStatus: respuesta SOAP con 0 y zip válido devuelve kind=cdr', async () => {
+  const cdrXml = `<?xml version="1.0"?>
+    <ar:ApplicationResponse xmlns:ar="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2"
+      xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+      xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+      <cac:DocumentResponse><cac:Response>
+        <cbc:ReferenceID>RC-20260730-1</cbc:ReferenceID>
+        <cbc:ResponseCode>0</cbc:ResponseCode>
+        <cbc:Description>El Resumen diario numero RC-20260730-1, ha sido aceptado</cbc:Description>
+      </cac:Response></cac:DocumentResponse>
+    </ar:ApplicationResponse>`;
+  const zipBuf = await zipXml('R-RC-20260730-1', cdrXml);
+  const soapXml = `
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+      <soapenv:Body>
+        <br:getStatusResponse xmlns:br="http://service.sunat.gob.pe">
+          <status>
+            <statusCode>0</statusCode>
+            <content>${zipBuf.toString('base64')}</content>
+          </status>
+        </br:getStatusResponse>
+      </soapenv:Body>
+    </soapenv:Envelope>`;
+  const res = await parseGetStatusResponse(soapXml);
+  assert.equal(res.statusCode, '0');
+  assert.equal(res.kind, 'cdr');
+  assert.ok(res.cdr);
+  assert.equal(res.cdr?.accepted, true);
+  assert.equal(res.cdr?.code, '0');
+  assert.ok(res.cdrZip);
+});
+
+test('getStatus: código desconocido o texto plano devuelve kind=error sin lanzar', async () => {
+  const soapXml = `
+    <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+      <soapenv:Body>
+        <br:getStatusResponse xmlns:br="http://service.sunat.gob.pe">
+          <status>
+            <statusCode>9999</statusCode>
+            <content>${Buffer.from('Error de prueba desconocido').toString('base64')}</content>
+          </status>
+        </br:getStatusResponse>
+      </soapenv:Body>
+    </soapenv:Envelope>`;
+  const res = await parseGetStatusResponse(soapXml);
+  assert.equal(res.statusCode, '9999');
+  assert.equal(res.kind, 'error');
+  assert.equal(res.mensaje, 'Error de prueba desconocido');
+  assert.equal(res.cdr, undefined);
+});
+
+test('canalDeBaja: enrutamiento exacto de comprobantes a RC o RA', () => {
+  // 03 (boleta) -> RC
+  assert.equal(canalDeBaja('03', 'B001'), 'RC');
+  assert.equal(canalDeBaja('03', 'b100'), 'RC');
+
+  // 07 / 08 con serie B -> RC
+  assert.equal(canalDeBaja('07', 'BB01'), 'RC');
+  assert.equal(canalDeBaja('08', 'b002'), 'RC');
+
+  // 01 (factura) -> RA
+  assert.equal(canalDeBaja('01', 'F001'), 'RA');
+  assert.equal(canalDeBaja('01', 'f999'), 'RA');
+
+  // 07 / 08 con serie F -> RA
+  assert.equal(canalDeBaja('07', 'FF01'), 'RA');
+  assert.equal(canalDeBaja('08', 'f002'), 'RA');
+
+  // Tipo no soportado para baja
+  assert.throws(() => canalDeBaja('09', 'T001'), /No se admite baja/);
+});
+
+test('UBL: RC de baja con ConditionCode 3, ReferenceDate=emisión e IssueDate=comunicación', () => {
+  const xml = buildSummaryXml({
+    correlativo: '1',
+    fecGeneracion: '2026-07-25', // Fecha emisión original
+    fecResumen: '2026-07-30',    // Fecha comunicación de baja
+    moneda: 'PEN',
+    company,
+    xmlId: 'RC-20260730-1',
+    details: [
+      {
+        tipoDoc: '03',
+        serieNro: 'B001-123',
+        estado: '3', // Anulado
+        clienteTipo: '1',
+        clienteNro: '46543212',
+        total: 100,
+        mtoOperGravadas: 84.75,
+        mtoIGV: 15.25,
+      },
+    ],
+  });
+
+  // Orden y fechas
+  const posRefDate = xml.indexOf('<cbc:ReferenceDate>2026-07-25</cbc:ReferenceDate>');
+  const posIssueDate = xml.indexOf('<cbc:IssueDate>2026-07-30</cbc:IssueDate>');
+  assert.ok(posRefDate !== -1, 'debe contener ReferenceDate con fecha de emisión original');
+  assert.ok(posIssueDate !== -1, 'debe contener IssueDate con fecha de comunicación');
+  assert.ok(posRefDate < posIssueDate, 'ReferenceDate precede a IssueDate');
+
+  // ConditionCode = 3
+  assert.match(xml, /<cbc:ConditionCode>3<\/cbc:ConditionCode>/);
+  assert.match(xml, /<cbc:DocumentTypeCode>03<\/cbc:DocumentTypeCode><cbc:ID>B001-123<\/cbc:ID>/);
+});
+
+test('retención: Storage no expone método delete ni llamadas destructivas (unlink/rm/DeleteObject)', async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const storageCode = await fs.readFile(path.resolve('src/storage/index.ts'), 'utf8');
+
+  // No debe contener DeleteObject ni llamadas a borrado
+  assert.doesNotMatch(storageCode, /DeleteObject/i, 'Storage no debe usar DeleteObject');
+  assert.doesNotMatch(storageCode, /\b(unlink|rmdir|rm)\b/, 'Storage no debe borrar archivos locales');
+
+  // Comprobar la interfaz en tiempo de ejecución
+  const { getStorage } = await import('../src/storage/index.ts');
+  const storageInstance = getStorage() as any;
+  assert.equal(typeof storageInstance.put, 'function');
+  assert.equal(typeof storageInstance.get, 'function');
+  assert.equal(storageInstance.delete, undefined, 'Storage no debe exponer método delete');
+});
+
+

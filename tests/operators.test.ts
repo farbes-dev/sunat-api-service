@@ -224,4 +224,58 @@ describe('operadores (integración)', function () {
     assert.equal(res.statusCode, 400);
     assert.equal((res.json() as { code: string }).code, 'invalid_certificate');
   });
+
+  test('retención: DELETE /companies/:tenantId permite eliminar empresa sin documentos', async () => {
+    const { key } = await createOperatorWithKey(ctx.app, ctx.masterKey, 'op-del');
+    const { cert, pass } = await selfSignedPfx('20000000001');
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/companies',
+      headers: { 'x-operator-key': key },
+      payload: companyBody('tenant-sin-docs', '20000000001', cert, pass),
+    });
+
+    const resDel = await ctx.app.inject({
+      method: 'DELETE',
+      url: '/api/v1/companies/tenant-sin-docs',
+      headers: { 'x-operator-key': key },
+    });
+    assert.equal(resDel.statusCode, 200);
+    assert.deepEqual(resDel.json(), { deleted: true });
+  });
+
+  test('retención: DELETE /companies/:tenantId responde 409 EMPRESA_CON_DOCUMENTOS si tiene documentos o resúmenes', async () => {
+    const { key } = await createOperatorWithKey(ctx.app, ctx.masterKey, 'op-del-docs');
+    const { cert, pass } = await selfSignedPfx('20000000001');
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1/companies',
+      headers: { 'x-operator-key': key },
+      payload: companyBody('tenant-con-docs', '20000000001', cert, pass),
+    });
+
+    const repo = await import('../src/repositories/documents.ts');
+    await repo.crearDocumento({
+      tenantId: 'tenant-con-docs',
+      tipoComprobante: '03',
+      serie: 'B001',
+      correlativo: 1,
+      nombreArchivo: '20000000001-03-B001-1',
+      fechaEmision: new Date('2026-07-31'),
+      moneda: 'PEN',
+      montoTotal: '100.00',
+      state: 'ACEPTADO',
+      payload: {},
+    });
+
+    const resDel = await ctx.app.inject({
+      method: 'DELETE',
+      url: '/api/v1/companies/tenant-con-docs',
+      headers: { 'x-operator-key': key },
+    });
+    assert.equal(resDel.statusCode, 409);
+    const body = resDel.json() as { code: string; message: string };
+    assert.equal(body.code, 'EMPRESA_CON_DOCUMENTOS');
+    assert.match(body.message, /política de retención/);
+  });
 });
