@@ -1,5 +1,5 @@
 import { config } from '../config.ts';
-import { redisEnabled, getConnection } from '../queue/index.ts';
+import { redisEnabled, getCacheConnection } from '../queue/index.ts';
 
 interface MemoryBlockEntry {
   attempts: number;
@@ -54,24 +54,26 @@ export class ActionBlocker {
 
     if (redisEnabled()) {
       try {
-        const redis = getConnection();
-        const blockTtl = await redis.ttl(`${k}:blocked`);
-        if (blockTtl > 0) {
+        const redis = getCacheConnection();
+        if (redis && redis.status === 'ready') {
+          const blockTtl = await redis.ttl(`${k}:blocked`);
+          if (blockTtl > 0) {
+            return {
+              blocked: true,
+              attempts: this.threshold,
+              remainingMs: blockTtl * 1000,
+              retryAfterSeconds: blockTtl,
+            };
+          }
+          const attemptsStr = await redis.get(`${k}:attempts`);
+          const attempts = attemptsStr ? Number(attemptsStr) : 0;
           return {
-            blocked: true,
-            attempts: this.threshold,
-            remainingMs: blockTtl * 1000,
-            retryAfterSeconds: blockTtl,
+            blocked: false,
+            attempts,
+            remainingMs: 0,
+            retryAfterSeconds: 0,
           };
         }
-        const attemptsStr = await redis.get(`${k}:attempts`);
-        const attempts = attemptsStr ? Number(attemptsStr) : 0;
-        return {
-          blocked: false,
-          attempts,
-          remainingMs: 0,
-          retryAfterSeconds: 0,
-        };
       } catch {
         // Fallback a memoria
       }
@@ -116,28 +118,30 @@ export class ActionBlocker {
 
     if (redisEnabled()) {
       try {
-        const redis = getConnection();
-        const attempts = await redis.incr(`${k}:attempts`);
-        // Si no está bloqueado todavía, dar un TTL de 24h a los intentos
-        await redis.expire(`${k}:attempts`, blockSeconds);
+        const redis = getCacheConnection();
+        if (redis && redis.status === 'ready') {
+          const attempts = await redis.incr(`${k}:attempts`);
+          // Si no está bloqueado todavía, dar un TTL de 24h a los intentos
+          await redis.expire(`${k}:attempts`, blockSeconds);
 
-        if (attempts >= this.threshold) {
-          // Bloquear formalmente la clave por 24 horas
-          await redis.set(`${k}:blocked`, '1', 'EX', blockSeconds);
+          if (attempts >= this.threshold) {
+            // Bloquear formalmente la clave por 24 horas
+            await redis.set(`${k}:blocked`, '1', 'EX', blockSeconds);
+            return {
+              blocked: true,
+              attempts,
+              remainingMs: this.blockDurationMs,
+              retryAfterSeconds: blockSeconds,
+            };
+          }
+
           return {
-            blocked: true,
+            blocked: false,
             attempts,
-            remainingMs: this.blockDurationMs,
-            retryAfterSeconds: blockSeconds,
+            remainingMs: 0,
+            retryAfterSeconds: 0,
           };
         }
-
-        return {
-          blocked: false,
-          attempts,
-          remainingMs: 0,
-          retryAfterSeconds: 0,
-        };
       } catch {
         // Fallback a memoria
       }
@@ -174,9 +178,11 @@ export class ActionBlocker {
     const k = this.key(action, identifier);
     if (redisEnabled()) {
       try {
-        const redis = getConnection();
-        await redis.del(`${k}:attempts`, `${k}:blocked`);
-        return;
+        const redis = getCacheConnection();
+        if (redis && redis.status === 'ready') {
+          await redis.del(`${k}:attempts`, `${k}:blocked`);
+          return;
+        }
       } catch {
         // Fallback a memoria
       }

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { config } from '../config.ts';
-import { redisEnabled, getConnection } from '../queue/index.ts';
+import { redisEnabled, getCacheConnection } from '../queue/index.ts';
 
 interface MemoryRateLimitEntry {
   count: number;
@@ -33,20 +33,22 @@ export async function consumeRateLimit(ip: string, limit = config.security.rateL
 
   if (redisEnabled()) {
     try {
-      const redis = getConnection();
-      const key = `ratelimit:ip:${ip}`;
-      const count = await redis.incr(key);
-      if (count === 1) {
-        await redis.expire(key, windowSec);
+      const redis = getCacheConnection();
+      if (redis && redis.status === 'ready') {
+        const key = `ratelimit:ip:${ip}`;
+        const count = await redis.incr(key);
+        if (count === 1) {
+          await redis.expire(key, windowSec);
+        }
+        const ttl = await redis.ttl(key);
+        const remaining = Math.max(0, limit - count);
+        return {
+          allowed: count <= limit,
+          limit,
+          remaining,
+          reset: ttl > 0 ? ttl : windowSec,
+        };
       }
-      const ttl = await redis.ttl(key);
-      const remaining = Math.max(0, limit - count);
-      return {
-        allowed: count <= limit,
-        limit,
-        remaining,
-        reset: ttl > 0 ? ttl : windowSec,
-      };
     } catch {
       // Si falla redis, fallback transparente a memoria
     }

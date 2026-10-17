@@ -32,6 +32,7 @@ export const DEFAULT_JOB_OPTIONS: JobsOptions = {
 export const BACKOFF_DELAYS_MS = [60_000, 300_000, 900_000];
 
 let connection: Redis | undefined;
+let cacheConnection: Redis | undefined;
 let queue: Queue<EmisionJob> | undefined;
 
 export function redisEnabled(): boolean {
@@ -40,8 +41,34 @@ export function redisEnabled(): boolean {
 
 export function getConnection(): Redis {
   if (!config.redis.url) throw new Error('REDIS_URL no está configurado: la emisión asíncrona está deshabilitada');
-  connection ??= new Redis(config.redis.url, { maxRetriesPerRequest: null });
+  if (!connection) {
+    connection = new Redis(config.redis.url, { maxRetriesPerRequest: null });
+    connection.on('error', () => {
+      // Prevenir uncaughtException si la conexión se interrumpe
+    });
+  }
   return connection;
+}
+
+/**
+ * Cliente Redis no bloqueante para rate limiting y action blocker.
+ * Si Redis no responde o se desconecta, falla de inmediato sin bloquear peticiones HTTP.
+ */
+export function getCacheConnection(): Redis | undefined {
+  if (!config.redis.url) return undefined;
+  if (!cacheConnection) {
+    cacheConnection = new Redis(config.redis.url, {
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+      connectTimeout: 500,
+      commandTimeout: 500,
+      retryStrategy: (times) => Math.min(times * 500, 5000),
+    });
+    cacheConnection.on('error', () => {
+      // Ignorar errores de conexión transitorios
+    });
+  }
+  return cacheConnection;
 }
 
 export function getQueue(): Queue<EmisionJob> {
@@ -54,4 +81,6 @@ export async function closeQueue(): Promise<void> {
   queue = undefined;
   connection?.disconnect();
   connection = undefined;
+  cacheConnection?.disconnect();
+  cacheConnection = undefined;
 }

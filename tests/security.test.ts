@@ -1,9 +1,15 @@
-import { test, describe } from 'node:test';
+import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildApp } from '../src/app.ts';
 import { ActionBlocker } from '../src/security/action-blocker.ts';
+import { closePool } from '../src/db/pool.ts';
+import { closeQueue } from '../src/queue/index.ts';
 
 describe('seguridad: CORS, Rate Limiting y Bloqueo de Acciones', () => {
+  after(async () => {
+    await closePool().catch(() => {});
+    await closeQueue().catch(() => {});
+  });
   test('CORS: responde cabeceras correctas y maneja preflight OPTIONS', async () => {
     const app = await buildApp();
     try {
