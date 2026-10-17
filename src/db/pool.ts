@@ -12,7 +12,9 @@ export function getPool(): pg.Pool {
     pool = new pg.Pool({
       connectionString: config.database.url,
       ssl: config.database.ssl ? { rejectUnauthorized: false } : undefined,
-      max: 10,
+      max: Number(process.env.DB_POOL_MAX ?? 25),
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 5_000,
     });
   }
   return pool;

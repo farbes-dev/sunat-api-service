@@ -38,19 +38,17 @@ start_services() {
   fi
 }
 
-# 1. Detener servicios antes de actualizar dependencias y compilar
-stop_services
-
 echo "==> [2/6] Instalando dependencias..."
 pnpm install --frozen-lockfile
 
-echo "==> [3/6] Compilando TypeScript y assets..."
+echo "==> [3/6] Compilando TypeScript y assets (build primero para minimizar downtime)..."
 pnpm run build
 
 echo "==> [4/6] Ejecutando migraciones de base de datos..."
 pnpm run migrate
 
-echo "==> [5/6] Reiniciando e iniciando servicios..."
+echo "==> [5/6] Reiniciando servicios con la nueva versión compilada..."
+stop_services
 start_services
 
 echo "==> [6/6] Despliegue completado con exito."

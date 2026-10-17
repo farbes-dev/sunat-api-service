@@ -97,11 +97,27 @@ async function procesar(job: Job<EmisionJob>): Promise<unknown> {
       return { ticket: data.ticket, code: result.cdrResponse?.code };
     }
     case 'ticket': {
+      const currentAttempts = (data.attempts ?? 0) + 1;
+      const MAX_TICKET_ATTEMPTS = 15; // Máximo ~30 minutos de espera acumulada
+
       const result = await consultarTicket(tenant, secrets, data.ticket);
       if (result.procesando) {
-        // Aún en proceso: se reprograma la consulta sin marcar el job como fallido.
-        await getQueue().add('ticket', data, { delay: 120_000 });
-        return { ticket: data.ticket, statusCode: result.statusCode, procesando: true };
+        if (currentAttempts < MAX_TICKET_ATTEMPTS) {
+          // Aún en proceso: se reprograma la consulta
+          await getQueue().add('ticket', { ...data, attempts: currentAttempts }, { delay: 120_000 });
+          return { ticket: data.ticket, statusCode: result.statusCode, procesando: true, attempts: currentAttempts };
+        }
+        // Excedido el tiempo razonable de espera en SUNAT
+        log.error({ ticket: data.ticket, currentAttempts }, 'ticket superó el límite de espera en SUNAT');
+        await notify(tenant, {
+          event: 'resumen.procesado',
+          tenant_id: tenant.tenant_id,
+          ruc: tenant.ruc,
+          ticket: data.ticket,
+          state: 'EXCEPCION',
+          description: 'SUNAT mantiene el ticket en proceso por más de 30 minutos. Reconcilie manualmente.',
+        }).catch((err) => log.warn({ err }, 'webhook falló'));
+        return { ticket: data.ticket, statusCode: result.statusCode, estado: 'TIMEOUT_SUNAT' };
       }
       if (result.estado === 'TICKET_INEXISTENTE' || result.estado === 'ERROR_SUNAT') {
         log.warn({ ticket: data.ticket, estado: result.estado, statusCode: result.statusCode, mensaje: result.mensaje }, 'ticket no procesado exitosamente por SUNAT');

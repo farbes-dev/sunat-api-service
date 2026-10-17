@@ -26,7 +26,9 @@ function textOf(doc: XmlDoc, localName: string): string[] {
 
 /** Parsea el ApplicationResponse (CDR) que SUNAT devuelve dentro del .zip. */
 export function parseCdrXml(xml: string): CdrResponse {
-  const doc = new DOMParser().parseFromString(xml, 'text/xml');
+  const doc = new DOMParser({
+    errorHandler: (_level: string, _msg: string) => {},
+  }).parseFromString(xml, 'text/xml');
   const code = textOf(doc, 'ResponseCode')[0] ?? '';
   const description = textOf(doc, 'Description')[0] ?? '';
   const id = textOf(doc, 'ReferenceID')[0] ?? textOf(doc, 'ID')[0] ?? '';

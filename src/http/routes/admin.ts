@@ -13,6 +13,7 @@ import { emitirRetPer, emitirVenta } from '../../services/emitter.ts';
 import { getStorage } from '../../storage/index.ts';
 import { getQueue, redisEnabled } from '../../queue/index.ts';
 import { invoiceSchema, noteSchema, perceptionSchema, retentionSchema } from '../../domain/schemas.ts';
+import { actionBlocker } from '../../security/action-blocker.ts';
 import { respuesta } from '../openapi.ts';
 import { sendError } from '../errors.ts';
 
@@ -226,6 +227,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         400: respuesta('El tipo de comprobante no admite reintento automático.'),
         404: respuesta('El comprobante o su empresa no existen.'),
         409: respuesta('El comprobante ya fue aceptado: no se reintenta.'),
+        423: respuesta('Acción bloqueada por 24 horas debido a 3 intentos fallidos consecutivos.'),
         501: respuesta('La cola no está habilitada.'),
       },
     },
@@ -233,6 +235,17 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     try {
       const { id } = req.params as { id: string };
       const { async: asincrono } = z.object({ async: z.coerce.boolean().default(false) }).parse(req.query);
+
+      // Verificar si el documento está bloqueado por superar 3 intentos fallidos consecutivos
+      const blockStatus = await actionBlocker.checkBlocked('retry_document', id);
+      if (blockStatus.blocked) {
+        return reply.code(423).send({
+          code: 423,
+          error: 'ACTION_BLOCKED',
+          message: `Acción bloqueada por 24 horas debido a 3 intentos fallidos consecutivos. Espere ${blockStatus.retryAfterSeconds} segundos.`,
+          retryAfter: blockStatus.retryAfterSeconds,
+        });
+      }
 
       const row = await obtenerDocumento(id);
       if (!row) return reply.code(404).send({ code: 404, message: 'Documento no encontrado' });
@@ -276,6 +289,13 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       const result = esRetPer
         ? await emitirRetPer(tenant, secrets, row.tipo_comprobante as '20' | '40', payload as never, { documentId: row.id })
         : await emitirVenta(tenant, secrets, payload as never, { documentId: row.id });
+
+      if (result.state === 'ACEPTADO' || result.state === 'ACEPTADO_CON_OBSERVACIONES') {
+        await actionBlocker.resetAttempts('retry_document', id);
+      } else {
+        await actionBlocker.recordFailure('retry_document', id);
+      }
+
       return reply.send({
         documentId: result.documentId,
         state: result.state,
@@ -283,6 +303,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         description: result.cdr?.description ?? result.error,
       });
     } catch (err) {
+      const { id } = (req.params as { id?: string }) ?? {};
+      if (id) {
+        await actionBlocker.recordFailure('retry_document', id);
+      }
       return sendError(reply, err);
     }
   });

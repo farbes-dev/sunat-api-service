@@ -6,6 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.ts';
 import { authPlugin } from './http/auth.ts';
 import { openapiPlugin } from './http/openapi.ts';
+import { corsPlugin } from './security/cors.ts';
+import { rateLimiterPlugin } from './security/rate-limiter.ts';
+import { actionBlocker } from './security/action-blocker.ts';
 import { companyRoutes, operatorRoutes } from './modules/companies/index.ts';
 import { saleRoutes } from './modules/cpe/index.ts';
 import { summaryRoutes } from './modules/summaries/index.ts';
@@ -46,8 +49,11 @@ export async function buildApp(): Promise<FastifyInstance> {
     production: config.env === 'production',
   });
 
+  await app.register(corsPlugin);
+  await app.register(rateLimiterPlugin);
   await app.register(openapiPlugin);
   await app.register(authPlugin);
+  app.decorate('actionBlocker', actionBlocker);
 
   app.get('/health', {
     schema: {

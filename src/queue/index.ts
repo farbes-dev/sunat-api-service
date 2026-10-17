@@ -14,8 +14,8 @@ export type EmisionJob =
   | { type: 'baja'; tenantId: string; payload: VoidedInput }
   | { type: 'guia'; tenantId: string; payload: DespatchInput }
   | { type: 'retper'; tipo: '20' | '40'; tenantId: string; documentId?: string; payload: RetentionInput | PerceptionInput }
-  | { type: 'ticket'; tenantId: string; ticket: string }
-  | { type: 'ticket-guia'; tenantId: string; ticket: string };
+  | { type: 'ticket'; tenantId: string; ticket: string; attempts?: number }
+  | { type: 'ticket-guia'; tenantId: string; ticket: string; attempts?: number };
 
 /**
  * Reintentos exponenciales: 1 min, 5 min y 15 min aproximados. SUNAT presenta

@@ -9,6 +9,24 @@ import { sendError } from '../errors.ts';
 import { jsonSchema, respuesta } from '../openapi.ts';
 import { EJEMPLO_EMPRESA } from '../examples.ts';
 
+/** Valida que la URL de webhook sea http(s) y no apunte a localhost/IPs privadas (anti-SSRF en producción) */
+function isSafeWebhookUrl(urlStr: string): boolean {
+  if (!/^https?:\/\//.test(urlStr)) return false;
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    // En producción se rechazan destinos internos/privados
+    if (process.env.NODE_ENV === 'production') {
+      if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0') return false;
+      if (host.startsWith('10.') || host.startsWith('192.168.') || host.startsWith('169.254.')) return false;
+      if (/^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const companyBody = z.object({
   tenant_id: z.string().min(1).max(64),
   ruc: z.string().regex(/^\d{11}$/, 'El RUC debe tener 11 dígitos'),
@@ -23,7 +41,7 @@ const companyBody = z.object({
   client_id: z.string().optional(),
   client_secret: z.string().optional(),
   environment: z.enum(['beta', 'produccion']).default('beta'),
-  webhook_url: z.string().refine((v) => /^https?:\/\//.test(v), 'La URL del webhook debe iniciar con http(s)://').optional(),
+  webhook_url: z.string().refine(isSafeWebhookUrl, 'La URL del webhook debe ser una URL pública válida').optional(),
   webhook_secret: z.string().optional(),
 });
 
@@ -33,7 +51,7 @@ const updateCompanyBody = z.object({
   nombre_comercial: z.string().optional(),
   domicilio_fiscal: addressSchema.optional(),
   environment: z.enum(['beta', 'produccion']).optional(),
-  webhook_url: z.string().refine((v) => /^https?:\/\//.test(v), 'La URL del webhook debe iniciar con http(s)://').optional(),
+  webhook_url: z.string().refine(isSafeWebhookUrl, 'La URL del webhook debe ser una URL pública válida').optional(),
   webhook_secret: z.string().optional(),
 });
 

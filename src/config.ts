@@ -61,6 +61,40 @@ export const config = {
   worker: {
     concurrency: Number(process.env.WORKER_CONCURRENCY ?? 5),
   },
+
+  security: {
+    corsOrigin: process.env.CORS_ORIGIN ?? '*',
+    rateLimitMax: Number(process.env.RATE_LIMIT_MAX ?? 30),
+    rateLimitWindowMs: Number(process.env.RATE_LIMIT_WINDOW_MS ?? 60_000), // 1 minuto
+    actionBlockThreshold: Number(process.env.ACTION_BLOCK_THRESHOLD ?? 3),
+    actionBlockDurationMs: Number(process.env.ACTION_BLOCK_DURATION_MS ?? 24 * 60 * 60 * 1000), // 24 horas
+  },
 };
 
 export type Config = typeof config;
+
+/**
+ * Valida que los secretos críticos no usen valores por defecto ni estén vacíos en producción.
+ */
+export function validateProductionConfig(): void {
+  if (config.env !== 'production') return;
+
+  const errors: string[] = [];
+  if (!config.masterApiKey || config.masterApiKey === 'cambiar-esta-clave') {
+    errors.push('MASTER_API_KEY no puede estar vacío ni tener el valor por defecto en producción');
+  }
+  if (!config.jwtSecret || config.jwtSecret === 'change-me-in-production' || config.jwtSecret === 'cambiar-este-secreto') {
+    errors.push('JWT_SECRET no puede ser débil ni tener el valor por defecto en producción');
+  }
+  if (config.secrets.driver === 'local' && (!config.secrets.masterKey || config.secrets.masterKey.length < 32)) {
+    errors.push('SECRETS_MASTER_KEY es obligatorio en producción y debe tener al menos 32 caracteres en base64');
+  }
+  if (!config.database.url) {
+    errors.push('DATABASE_URL es obligatorio');
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`[SEGURIDAD PRODUCCIÓN] Configuración inválida:\n - ${errors.join('\n - ')}`);
+  }
+}
+

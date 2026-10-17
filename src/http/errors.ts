@@ -1,5 +1,6 @@
 import type { FastifyReply } from 'fastify';
 import { ZodError } from 'zod';
+import { config } from '../config.ts';
 import { ValidationError } from '../services/emitter.ts';
 import { SunatError, SunatTransportError } from '../sunat/errors.ts';
 
@@ -84,5 +85,6 @@ export function sendError(reply: FastifyReply, err: unknown): FastifyReply {
     return reply.code(400).send({ code: err.code, message: err.message });
   }
   reply.log.error({ err }, 'error no manejado');
-  return reply.code(500).send({ code: 500, message });
+  const safeMessage = config.env === 'production' ? 'Error interno del servidor' : message;
+  return reply.code(500).send({ code: 500, message: safeMessage });
 }
